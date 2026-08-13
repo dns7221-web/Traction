@@ -97,6 +97,118 @@
 바꿔(`mouseSensitivity` → `lookSensitivity`) 옛 값과의 연결을 끊고, `Range` 어트리뷰트와
 코드 내 `Clamp`를 함께 걸어 같은 사고가 재발할 수 없게 했다.
 
+### 2일차 — 렌더링 정리와 애니 톤 지형
+
+**렌더 파이프라인 충돌 제거**
+
+콘솔에 셰이더 에러 4개와 경고 4개가 떠 있었고, 원인은 둘로 갈렸다.
+
+첫째, URP 프로젝트에 HDRP 패키지가 같이 설치돼 있었다. 활성 파이프라인은 URP인데 HDRP의 툴
+셰이더가 임포트되며 검증에 걸렸고, 툰 셰이더의 HDRP 서브셰이더까지 컴파일 대상이 됐다. 셰이더의
+`PackageRequirements` 블록이 **패키지 설치 여부로** 서브셰이더 컴파일을 결정하기 때문이다.
+HDRP를 제거하니 에러 2개와 경고 2개가 한 번에 사라졌다.
+
+둘째, Unity Toon Shader 0.10.0-preview가 Unity 6.3에 너무 오래됐다. URP 17에서 `OUTPUT_SH4`
+매크로가 APV 오클루전 인자를 받으며 5인자로 바뀌었고 `_FORWARD_PLUS`는 `_CLUSTER_LIGHT_LOOP`으로
+대체됐는데, 0.15.0-preview가 두 변경을 모두 반영하고 있었다.
+
+**캐릭터 툰 머티리얼** (`Assets/Editor/TractionToonMaterialConverter.cs`)
+
+에셋 스토어 캐릭터는 Built-in RP 셰이더로 저장돼 있어 URP에서 마젠타로 나온다. 셰이더를 교체하면
+이름이 겹치지 않는 프로퍼티는 버려지므로 BaseMap·NormalMap·색을 미리 읽어 옮긴다.
+`Use_BaseAs1st` / `Use_1stAs2nd`를 켜는 게 핵심이다. 이걸 빠뜨리면 1st·2nd 셰이드 맵 기본값이
+흰색이라 **그림자 영역만 텍스처가 날아간다**.
+
+**카메라 프레이밍**
+
+캐릭터가 화면에 안 잡히고 정수리만 보였다. 높이 오프셋이 두 군데서 중복 적용되고 있었다 —
+`MouseLookPivot`이 발밑 기준 1.5m를 올리고, Cinemachine의 `ThirdPersonFollow`가 `ShoulderOffset`
+으로 또 1.5m를 올려 카메라가 3.2m 높이에 있었다. 머리가 시선축에서 31° 아래인데 FOV 35의 세로
+반각은 17.5°라, 시선을 수평으로 두면 캐릭터가 프레임 밖이었다. 높이 조준점은 한 곳에서만 관리한다.
+
+전신이 들어오는지는 이 식으로 확인한다: `atan((카메라높이 − 발높이) / 거리) < FOV / 2`
+
+**애니메이션 — 상태 전이를 블렌드 트리로 교체** (`Assets/Editor/TractionLocomotionBuilder.cs`)
+
+에셋 기본 컨트롤러는 idle을 허브로 하는 방사형 구조(hit·KO·winpose가 달린 데모용)였고 두 가지
+문제가 있었다.
+
+1. 모든 전이에 Exit Time이 켜져 있어 조건이 충족돼도 클립이 62~77% 지점에 도달할 때까지 전이가
+   시작되지 않았다. 키를 떼도 최대 1초 가까이 걷기 애니메이션이 계속 재생됐다.
+2. `walk` ↔ `running` 직접 전이가 없었다. 걷다가 달리기로 바꾸면 `walk`를 빠져나가는 유일한
+   조건(`param_toidle == true`)을 스크립트가 스스로 꺼버려 **걷기 애니메이션에 갇혔다**.
+
+전이 자체를 없애는 게 답이라 판단해, float 파라미터 하나로 도는 1D 블렌드 트리로 교체했다.
+임계값은 클립 길이에서 역산했다 — `walk.anim` 1.067초 = 1사이클이므로 약 1.4 m/s,
+`running.anim` 0.667초이므로 약 4.5 m/s. 이동 속도(4 / 8)가 클립 기준의 3배였던 것이 발 미끄러짐의
+직접 원인이었고, 속도를 임계값에 맞춰 내렸다. **이 둘은 항상 같이 움직여야 한다.**
+
+블렌드 트리에 넣는 값은 입력한 속도가 아니라 `CharacterController.velocity`의 수평 성분이다. 벽에
+막히면 다리가 자동으로 멈춘다.
+
+달리기는 Shift 유지에서 **Ctrl 토글**로 바꿨다. 반경 620m를 가로지르는 데 키를 계속 누르고 있을
+이유가 없다.
+
+**지형 텍스처** (`TractionTerrainLayerBuilder` / `TractionTerrainPainter`)
+
+Terrain Sample Assets는 받지 않기로 했다. 1.9GB인 것보다, 사진 기반 PBR이라 목표한 애니 톤과
+정반대라는 게 이유다. 대신 알베도 4장을 절차적으로 생성한다. 애니 지형은 디테일이 아니라 **색**이
+일하기 때문에 세 가지만 지키면 된다 — 값을 5단계로 포스터화하고, 재질 내부 대비를 낮게 두고,
+노이즈를 2옥타브로 제한한다. Perlin은 그냥 쓰면 안 이어져서 4방향 샘플을 위치로 블렌딩해 wrap시켰다.
+
+스플랫은 손으로 칠하지 않고 높이·경사에서 계산한다. 수동 페인팅은 지형을 재생성할 때마다 다시
+칠해야 하지만, 규칙 기반이면 생성기를 다시 돌려도 동기화된다. Rock 시작을 26°로 잡은 건
+의도적이다 — 산맥 평균 경사 43.5° 근처에서 시작하면 봉우리만 바위가 되고 중턱이 잔디로 남아
+"여긴 못 간다"가 전달되지 않는다.
+
+**툰 터레인 셰이더** (`Assets/Project/Shaders/TractionToonTerrain.shader`)
+
+URP `TerrainLit`은 노멀맵·마스크맵·홀·인스턴싱·GBuffer를 전부 처리하느라 크다. 우리는 레이어
+4장에 노멀맵도 안 쓰므로 필요한 패스만 남겨 새로 짰다(ForwardLit / ShadowCaster / DepthOnly /
+DepthNormals).
+
+애니 룩을 만드는 건 두 가지다.
+
+- **하프 램버트**를 쓴다. `saturate(NdotL)`은 명암 경계가 실루엣에 붙어서, 거의 평평한 지면이
+  통째로 한 밴드에 들어간다. 0.5~1.0으로 리매핑해야 평지에도 계조가 생긴다.
+- 그늘을 **어둡게가 아니라 차갑게** 만든다. 명도만 낮추면 PBR 그림자와 구분되지 않는다.
+
+베이스맵 생성 패스가 없으므로 `basemapDistance`를 파 클립 밖으로 밀어야 한다. 그대로 두면 먼
+지형이 검게 나온다. 2km 단일 타일이라 전 구간 풀 디테일로 그려도 부담 없다.
+
+#### 겪은 문제와 원인
+
+| 증상 | 원인 |
+|---|---|
+| 캐릭터가 사라짐 | 삭제된 게 아니라 clone 직후 서드파티 에셋 미설치. 씬은 프리팹 참조만 들고 있다 |
+| 캐릭터가 마젠타 | 에셋 스토어 머티리얼이 Built-in RP 셰이더. URP에서 렌더링 불가 |
+| 정수리만 보임 | 카메라 높이 오프셋이 피벗과 `ShoulderOffset`에 이중 적용 |
+| 달릴 때 걷기 애니메이션 | `walk` 탈출 조건을 스크립트가 스스로 꺼서 전이 불성립 |
+| 발이 지면에서 8cm 뜸 | CharacterController는 접지 시 캡슐 바닥이 Skin Width만큼 떠서 멈춘다. `Center.y = Height/2 − SkinWidth`로 상쇄 |
+| 잔디가 형광 라임색 | 알베도 채도를 높게 잡음. 애니 지형의 선명함은 하늘과 라이트 램프에서 나온다 |
+
+**남은 것**: 안개 미적용(3중 구역 계획의 배경 링 처리), 나무·잔디는 `TerrainDetailLit`과 각자
+머티리얼을 쓰므로 심는 순간 식생만 PBR이 된다.
+
+---
+
+## 에디터 도구
+
+전부 `Tools → Traction` 메뉴에 있다.
+
+| 메뉴 | 하는 일 |
+|---|---|
+| Generate Border Mountains | fbm + ridge 노이즈로 국경 산맥 높이맵 생성 |
+| Convert Materials to Toon | 선택한(또는 `Assets/SapphiArt`의) 머티리얼을 `Toon/Toon`으로 이관 |
+| Build Locomotion Animator | idle/walk/run 1D 블렌드 트리 컨트롤러 생성, 선택한 캐릭터에 자동 할당 |
+| Build Terrain Layers | 애니 톤 알베도 4장 생성 + `.terrainlayer` 에셋 작성 |
+| Paint Terrain By Slope | 높이·경사 기반 자동 스플랫 |
+| Apply Toon Terrain Material | 툰 터레인 머티리얼 적용 + `basemapDistance` 조정 |
+
+지형을 다시 뽑았다면 `Generate Border Mountains → Paint Terrain By Slope` 순으로 실행한다.
+
+**조작**: WASD 이동, 마우스 시점, **Ctrl로 걷기/달리기 전환**, Esc로 커서 해제.
+
 ---
 
 ## 프로젝트 열기
@@ -106,5 +218,6 @@
 
 | 에셋 | 출처 |
 |---|---|
-| Terrain Sample Assets (~1.9GB) | Package Manager → Terrain Tools → *Download Asset Samples from Asset Store* |
 | SapphiArt-chan (~185MB) | Unity Asset Store (무료) |
+
+지형 텍스처는 받지 않아도 된다. `Tools → Traction → Build Terrain Layers`가 절차적으로 생성한다.

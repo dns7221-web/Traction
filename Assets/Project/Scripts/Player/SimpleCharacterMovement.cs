@@ -6,28 +6,31 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(CharacterController))]
 public class SimpleCharacterMovement : MonoBehaviour
 {
-    [SerializeField] private float walkSpeed = 4f;
-    [SerializeField] private float sprintSpeed = 8f;
+    // Defaults match the speeds the animation clips were authored for (see TractionLocomotionBuilder):
+    // walk.anim ≈ 1.4 m/s, running.anim ≈ 4.5 m/s. Moving faster than the clip was made for is what
+    // makes the feet slide, so these two and the blend tree thresholds have to move together.
+    [SerializeField] private float walkSpeed = 1.4f;
+    [SerializeField] private float runSpeed = 4.5f;
     [SerializeField] private float rotationSpeed = 10f;
     [SerializeField] private float gravity = -20f;
+    // Which pace the character starts in. Ctrl toggles between the two — it is a mode, not a
+    // held modifier, so crossing the map doesn't mean holding a key the whole way.
+    [SerializeField] private bool startRunning;
 
-    // Matches the bool parameter names already baked into SapphiArtchan's Animator Controller
-    // (see the removed SapphiArtChan_AnimManager for reference) — idle is the hub state, and
-    // each of these is a one-way "idle -> X" transition flag.
-    private const string ParamToIdle = "param_toidle";
-    private const string ParamIdleToWalk = "param_idletowalk";
-    private const string ParamIdleToRun = "param_idletorunning";
-
-    private enum LocomotionState { Idle, Walk, Run }
+    // Single float driving the 1D blend tree built by Tools > Traction > Build Locomotion Animator.
+    private static readonly int SpeedHash = Animator.StringToHash(TractionLocomotionParams.Speed);
+    // Smooths the blend so tapping a key doesn't snap between clips. Short enough to stay responsive.
+    private const float SpeedDampTime = 0.1f;
 
     private CharacterController controller;
     private Animator animator;
     private Transform cameraTransform;
     private float verticalVelocity;
-    private LocomotionState currentState = LocomotionState.Idle;
+    private bool isRunning;
 
     private void Awake()
     {
+        isRunning = startRunning;
         controller = GetComponent<CharacterController>();
         animator = GetComponentInChildren<Animator>();
         if (Camera.main != null)
@@ -67,6 +70,13 @@ public class SimpleCharacterMovement : MonoBehaviour
         Keyboard kb = Keyboard.current;
         if (kb == null) return;
 
+        // Either Ctrl flips the pace. wasPressedThisFrame (not isPressed) so holding it doesn't
+        // flap the mode every frame.
+        if (kb.leftCtrlKey.wasPressedThisFrame || kb.rightCtrlKey.wasPressedThisFrame)
+        {
+            isRunning = !isRunning;
+        }
+
         Vector2 input = Vector2.zero;
         if (kb.wKey.isPressed) input.y += 1f;
         if (kb.sKey.isPressed) input.y -= 1f;
@@ -83,7 +93,7 @@ public class SimpleCharacterMovement : MonoBehaviour
             Vector3 right = Vector3.ProjectOnPlane(cameraTransform.right, Vector3.up).normalized;
             moveDir = forward * input.y + right * input.x;
         }
-        float speed = kb.leftShiftKey.isPressed ? sprintSpeed : walkSpeed;
+        float speed = isRunning ? runSpeed : walkSpeed;
 
         if (moveDir.sqrMagnitude > 0.001f)
         {
@@ -100,35 +110,17 @@ public class SimpleCharacterMovement : MonoBehaviour
         Vector3 motion = moveDir * speed + Vector3.up * verticalVelocity;
         controller.Move(motion * Time.deltaTime);
 
-        UpdateAnimationState(moveDir.sqrMagnitude > 0.001f, kb.leftShiftKey.isPressed);
+        UpdateAnimationSpeed();
     }
 
-    private void UpdateAnimationState(bool isMoving, bool isSprinting)
+    // Feeds the blend tree the speed the character ACTUALLY moved at, not the speed we asked for.
+    // Walking into a wall then leaves the legs still instead of running on the spot.
+    private void UpdateAnimationSpeed()
     {
         if (animator == null) return;
 
-        LocomotionState nextState = !isMoving
-            ? LocomotionState.Idle
-            : (isSprinting ? LocomotionState.Run : LocomotionState.Walk);
-
-        if (nextState == currentState) return;
-        currentState = nextState;
-
-        animator.SetBool(ParamToIdle, false);
-        animator.SetBool(ParamIdleToWalk, false);
-        animator.SetBool(ParamIdleToRun, false);
-
-        switch (currentState)
-        {
-            case LocomotionState.Idle:
-                animator.SetBool(ParamToIdle, true);
-                break;
-            case LocomotionState.Walk:
-                animator.SetBool(ParamIdleToWalk, true);
-                break;
-            case LocomotionState.Run:
-                animator.SetBool(ParamIdleToRun, true);
-                break;
-        }
+        Vector3 planarVelocity = controller.velocity;
+        planarVelocity.y = 0f;
+        animator.SetFloat(SpeedHash, planarVelocity.magnitude, SpeedDampTime, Time.deltaTime);
     }
 }
