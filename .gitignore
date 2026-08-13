@@ -66,3 +66,11 @@ crashlytics-build.properties
 Thumbs.db
 Thumbs.db.meta
 desktop.ini
+
+# 서드파티 에셋 — 재다운로드 가능하고 용량이 커서 커밋하지 않는다 (README 참고)
+/[Aa]ssets/TerrainSampleAssets/
+/[Aa]ssets/TerrainSampleAssets.meta
+/[Aa]ssets/SapphiArt/
+/[Aa]ssets/SapphiArt.meta
+/[Aa]ssets/HDRPDefaultResources/
+/[Aa]ssets/HDRPDefaultResources.meta
