@@ -3,37 +3,36 @@ using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 
-// SapphiArt 기본 컨트롤러는 idle을 허브로 하는 방사형 구조(hit/KO/winpose 데모용)라 이동에 안 맞는다.
-// 걷기<->달리기 직접 전이가 없고, 전이마다 Exit Time이 켜져 있어 입력보다 최대 1초 늦게 반응한다.
-// 여기서는 전이 자체가 없는 1D 블렌드 트리로 대체한다. 속도 하나로 idle/walk/run이 연속 블렌딩된다.
+// 도보 로코모션 애니메이터를 1D 블렌드 트리로 만든다.
+//
+// HUMANOID 전용. 클립이 Humanoid 모캡(Mixamo)이라 대상 캐릭터도 Humanoid 아바타여야 한다.
+// Generic 리그에 물리면 에러 없이 조용히 아무것도 재생되지 않는다.
+//
+// 전이 대신 블렌드 트리인 이유는 그대로다 — 에셋 기본 컨트롤러는 idle을 허브로 하는 방사형
+// 구조였고, 모든 전이에 Exit Time이 걸려 입력보다 최대 1초 늦게 반응했다. 속도 하나로 도는
+// 블렌드 트리는 전이 자체가 없다.
 public static class TractionLocomotionBuilder
 {
     private const string OutputFolder = "Assets/Project/Animation";
     private const string OutputPath = OutputFolder + "/TractionLocomotion.controller";
-    private const string ClipFolder = "Assets/SapphiArt/SapphiArtchan/Animation";
+    private const string ClipFolder = "Assets/Project/Animation/RunningAmation";
 
-    // SimpleCharacterMovement가 매 프레임 실제 수평 속도(m/s)를 여기에 넣는다.
-    private const string SpeedParameter = TractionLocomotionParams.Speed;
+    // 클립에 루트 모션이 없을 때 쓰는 추정 보폭(m). 한 사이클 = 두 걸음.
+    private const float WalkStrideLength = 0.75f;
+    private const float RunStrideLength = 1.5f;
 
-    // 각 클립이 "원래 의도한" 이동 속도. 클립 길이에서 역산했다.
-    // walk.anim 1.067초 = 1사이클(2보), 키 1.8m 기준 보폭 약 0.75m -> 1.5m / 1.067s ≈ 1.4m/s
-    // running.anim 0.667초 = 1사이클(2보), 달리기 보폭 약 1.5m -> 3.0m / 0.667s ≈ 4.5m/s
-    // 이 값과 실제 이동 속도가 어긋난 만큼 발이 미끄러진다. 캐릭터 이동 속도를 여기에 맞추는 게 기본이고,
-    // 다른 속도를 쓰고 싶으면 이 임계값이 아니라 이동 속도 쪽을 바꾸면 안 된다 — 둘을 같이 움직여야 한다.
-    private const float IdleSpeed = 0f;
-    private const float WalkSpeed = 1.4f;
-    private const float RunSpeed = 4.5f;
-
-    [MenuItem("Tools/Traction/Build Locomotion Animator")]
+    [MenuItem("Tools/Traction/Build Locomotion Animator (Humanoid)")]
     public static void BuildLocomotionAnimator()
     {
-        AnimationClip idle = LoadClip("idle");
-        AnimationClip walk = LoadClip("walk");
-        AnimationClip run = LoadClip("running");
-        if (idle == null || walk == null || run == null)
-        {
-            return;
-        }
+        AnimationClip idle = LoadClip("Idle");
+        AnimationClip walk = LoadClip("Walking");
+        AnimationClip run = LoadClip("Running");
+        if (idle == null || walk == null || run == null) return;
+
+        // 임계값을 손으로 적지 않고 클립에서 역산한다. 이 값과 실제 이동 속도가 어긋난 만큼 발이
+        // 미끄러지는데, 손으로 적어두면 클립을 갈아끼울 때마다 어긋난 채로 남는다.
+        float walkSpeed = AuthoredSpeed(walk, WalkStrideLength);
+        float runSpeed = AuthoredSpeed(run, RunStrideLength);
 
         if (!AssetDatabase.IsValidFolder(OutputFolder))
         {
@@ -50,10 +49,7 @@ public static class TractionLocomotionBuilder
         }
         else
         {
-            while (controller.parameters.Length > 0)
-            {
-                controller.RemoveParameter(0);
-            }
+            while (controller.parameters.Length > 0) controller.RemoveParameter(0);
 
             AnimatorStateMachine existing = controller.layers[0].stateMachine;
             foreach (ChildAnimatorState child in existing.states)
@@ -62,19 +58,18 @@ public static class TractionLocomotionBuilder
             }
         }
 
-        controller.AddParameter(SpeedParameter, AnimatorControllerParameterType.Float);
+        controller.AddParameter(TractionLocomotionParams.Speed, AnimatorControllerParameterType.Float);
 
-        // CreateBlendTreeInController가 상태 생성 + 블렌드 트리를 컨트롤러의 서브 에셋으로 등록까지 해준다.
         AnimatorState state = controller.CreateBlendTreeInController("Locomotion", out BlendTree tree);
         tree.blendType = BlendTreeType.Simple1D;
-        tree.blendParameter = SpeedParameter;
-        // 자동 임계값은 0~1로 균등 분배해버린다. 우리는 m/s 단위 실제 속도를 넣으므로 직접 지정한다.
+        tree.blendParameter = TractionLocomotionParams.Speed;
+        // 자동 임계값은 0~1로 균등 분배해버린다. 여기 들어가는 건 m/s 단위 실제 속도다.
         tree.useAutomaticThresholds = false;
         tree.children = new[]
         {
-            new ChildMotion { motion = idle, threshold = IdleSpeed, timeScale = 1f },
-            new ChildMotion { motion = walk, threshold = WalkSpeed, timeScale = 1f },
-            new ChildMotion { motion = run,  threshold = RunSpeed,  timeScale = 1f },
+            new ChildMotion { motion = idle, threshold = 0f, timeScale = 1f },
+            new ChildMotion { motion = walk, threshold = walkSpeed, timeScale = 1f },
+            new ChildMotion { motion = run,  threshold = runSpeed,  timeScale = 1f },
         };
 
         controller.layers[0].stateMachine.defaultState = state;
@@ -83,40 +78,66 @@ public static class TractionLocomotionBuilder
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
 
-        string assigned = TryAssignToSelection(controller);
-        Debug.Log($"[Traction] Locomotion 애니메이터 {(created ? "생성" : "갱신")}: {OutputPath} " +
-                  $"(임계값 {IdleSpeed} / {WalkSpeed} / {RunSpeed} m/s){assigned}");
+        string assigned = AssignToSelection(controller, walkSpeed, runSpeed);
+        Debug.Log($"[Traction] 로코모션 애니메이터 {(created ? "생성" : "갱신")}: {OutputPath} " +
+                  $"(임계값 0 / {walkSpeed:F2} / {runSpeed:F2} m/s){assigned}");
+    }
+
+    // 클립이 "원래 의도한" 이동 속도. 루트 모션이 있으면 그게 정답이고, 없으면(제자리 클립)
+    // 보폭과 길이로 추정한다.
+    private static float AuthoredSpeed(AnimationClip clip, float strideLength)
+    {
+        Vector3 rootMotion = clip.averageSpeed;
+        rootMotion.y = 0f;
+        if (rootMotion.magnitude > 0.1f)
+        {
+            return rootMotion.magnitude;
+        }
+
+        // 한 사이클에 두 걸음.
+        return clip.length > 0.01f ? strideLength * 2f / clip.length : 1f;
     }
 
     private static AnimationClip LoadClip(string clipName)
     {
-        string path = $"{ClipFolder}/{clipName}.anim";
-        AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
-        if (clip == null)
+        string path = $"{ClipFolder}/{clipName}.fbx";
+        foreach (Object asset in AssetDatabase.LoadAllAssetsAtPath(path))
         {
-            Debug.LogError($"[Traction] 클립을 찾을 수 없다: {path}. SapphiArt 에셋이 임포트됐는지 확인.");
+            // 임포트된 클립 옆에 유니티가 두는 __preview__ 사본은 에디터 임시 데이터다.
+            if (asset is AnimationClip clip && !clip.name.StartsWith("__preview__"))
+            {
+                return clip;
+            }
         }
-        return clip;
+        Debug.LogError($"[Traction] 클립을 찾을 수 없다: {path}");
+        return null;
     }
 
-    // 캐릭터를 선택한 상태로 실행했으면 곧바로 물려준다. 아니면 직접 드래그하라고 알린다.
-    private static string TryAssignToSelection(AnimatorController controller)
+    // 컨트롤러만 물리고 끝내지 않고 이동 속도까지 같이 맞춘다. 클립이 만들어진 속도와 실제 이동
+    // 속도는 항상 같이 움직여야 하고, 한쪽만 바꾸는 게 발 미끄러짐의 원인이다.
+    private static string AssignToSelection(AnimatorController controller, float walkSpeed, float runSpeed)
     {
         GameObject selected = Selection.activeGameObject;
-        if (selected == null)
-        {
-            return " — 캐릭터의 Animator에 직접 물려야 한다.";
-        }
+        if (selected == null) return " — 캐릭터를 선택하고 실행하면 Animator와 이동 속도까지 맞춰준다.";
 
         Animator animator = selected.GetComponentInChildren<Animator>();
-        if (animator == null)
-        {
-            return " — 선택한 오브젝트에 Animator가 없다. 직접 물려야 한다.";
-        }
+        if (animator == null) return " — 선택한 오브젝트에 Animator가 없다.";
 
-        Undo.RecordObject(animator, "Assign Locomotion Controller");
+        Undo.RecordObject(animator, "Build Locomotion Animator");
         animator.runtimeAnimatorController = controller;
+        // 루트 모션이 켜져 있으면 클립의 이동과 스크립트의 이동이 겹쳐 이중으로 밀린다.
+        animator.applyRootMotion = false;
         EditorUtility.SetDirty(animator);
-        return $" — '{animator.gameObject.name}'의 Animator에 자동 할당했다.";
+
+        SimpleCharacterMovement movement = selected.GetComponentInChildren<SimpleCharacterMovement>();
+        if (movement == null) return $" — '{animator.gameObject.name}'의 Animator에 할당했다.";
+
+        SerializedObject so = new SerializedObject(movement);
+        so.FindProperty("walkSpeed").floatValue = walkSpeed;
+        so.FindProperty("runSpeed").floatValue = runSpeed;
+        so.ApplyModifiedProperties();
+        EditorUtility.SetDirty(movement);
+
+        return $" — '{animator.gameObject.name}'의 Animator와 이동 속도({walkSpeed:F2} / {runSpeed:F2})까지 맞췄다.";
     }
 }

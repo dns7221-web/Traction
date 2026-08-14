@@ -40,17 +40,34 @@ public class SimpleCharacterMovement : MonoBehaviour
         SnapToGround();
     }
 
+    // Inspector setup this depends on: CharacterController.center.y must be Height/2 + SkinWidth
+    // (1.8/2 + 0.03 = 0.93), NOT Height/2. PhysX holds the capsule SkinWidth clear of whatever it
+    // rests on, so a capsule whose bottom sits at the transform origin leaves the feet SkinWidth in
+    // the air. Raising the centre by that same amount puts the origin — and the model's feet — back
+    // on the ground. Getting the sign backwards doubles the gap instead of closing it.
+    //
     // Raycasts straight down from high above the spawn point and teleports onto whatever
     // terrain/ground it hits, so manual placement in the editor doesn't need to be pixel-perfect.
+    // Lands exactly on the hit point, with no clearance added: with the centre set as above the
+    // capsule already starts clear of the ground, and any clearance added here would survive
+    // forever in Edit Mode, where nothing applies gravity to work it off.
     private void SnapToGround()
     {
+        // The controller goes off BEFORE the raycast, not after. Its capsule sits directly between
+        // the ray origin high overhead and the ground, so a ray cast while it is still enabled hits
+        // the character's own capsule first and reports a "ground" point at the top of its own head.
+        // Teleporting there launches the character its own height into the air, and it then falls
+        // back down — which is exactly the pop seen on entering Play mode.
+        bool wasEnabled = controller.enabled;
+        controller.enabled = false;
+
         Vector3 rayOrigin = transform.position + Vector3.up * 1000f;
         if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 5000f))
         {
-            controller.enabled = false;
-            transform.position = hit.point + Vector3.up * 0.1f;
-            controller.enabled = true;
+            transform.position = hit.point;
         }
+
+        controller.enabled = wasEnabled;
     }
 
     // Right-click the component header in the Inspector (or the "..." menu) and pick this
@@ -62,6 +79,11 @@ public class SimpleCharacterMovement : MonoBehaviour
         {
             controller = GetComponent<CharacterController>();
         }
+#if UNITY_EDITOR
+        // Writing to the transform from a ContextMenu is invisible to the editor on its own: the
+        // scene never goes dirty, so the snapped position is lost on save, and Ctrl+Z won't undo it.
+        UnityEditor.Undo.RecordObject(transform, "Snap To Ground");
+#endif
         SnapToGround();
     }
 

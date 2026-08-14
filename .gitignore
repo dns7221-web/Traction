@@ -74,3 +74,12 @@ desktop.ini
 /[Aa]ssets/SapphiArt.meta
 /[Aa]ssets/HDRPDefaultResources/
 /[Aa]ssets/HDRPDefaultResources.meta
+
+# 재다운로드 가능한 서드파티 에셋 — SapphiArt / TerrainSampleAssets와 같은 기준으로 제외한다.
+# 씬은 참조만 들고 있으므로 clone 후 각자 받아야 참조가 채워진다. README 하단 표 참고.
+/[Aa]ssets/MotorcyclePack_/
+/[Aa]ssets/MotorcyclePack_.meta
+/[Aa]ssets/MotoInteractionAnimsFREE/
+/[Aa]ssets/MotoInteractionAnimsFREE.meta
+/[Aa]ssets/Project/Animation/RunningAmation/
+/[Aa]ssets/Project/Animation/RunningAmation.meta
