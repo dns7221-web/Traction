@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -89,8 +90,15 @@ public class TractionBikeController : MonoBehaviour
     private Rigidbody body;
     private float steerInput;
     private float currentSteerAngle;
+    private float currentThrottle;
     private bool driftHeld;
     private float driftCharge;
+
+    // 추가 생성: 엔진 사운드가 부스트가 "터진 순간"을 읽어야 하는데, 매 프레임 DriftCharge를
+    // 폴링하면 이 컴포넌트의 Update와 오디오 스크립트의 Update 중 어느 쪽이 먼저 도는지에 따라
+    // 값이 이미 0으로 리셋된 뒤일 수도 있다(Unity는 스크립트 간 Update 순서를 보장하지 않는다).
+    // 이벤트로 그 순간 자체를 넘기면 순서 경쟁이 애초에 없다.
+    public event Action<float> OnDriftBoostFired;
 
     // Whether this bike is the thing the player is currently driving. Off by default: a parked bike
     // that still reads the keyboard would be steered and throttled while the player is walking
@@ -118,6 +126,10 @@ public class TractionBikeController : MonoBehaviour
     // Read by TractionBikeBalance to work out how far the bike should be leaning for the corner it
     // is currently taking, and by the debug overlay.
     public float CurrentSteerAngle => currentSteerAngle;
+    // 추가 생성: 엔진 사운드가 회전음/공회전 블렌드를 결정하는 데 쓴다. FixedUpdate에서 읽던
+    // 키보드 값을 여기 한 곳에만 저장해두는 이유는 다른 필드들과 같다 — 오디오 스크립트가
+    // Keyboard.current를 따로 또 읽으면 두 스크립트가 각자 입력을 해석하다 어긋난다.
+    public float Throttle => currentThrottle;
     public float ForwardSpeed => body != null ? Vector3.Dot(body.linearVelocity, transform.forward) : 0f;
     // One wheel down is enough to have something to push against; the balance assist checks this
     // before applying any correction.
@@ -195,6 +207,7 @@ public class TractionBikeController : MonoBehaviour
             // VelocityChange는 질량과 무관하게 정확히 이 값만큼 속도를 더한다 — Force와 달리
             // 매 프레임 걸리는 게 아니라 한 번만 적용되므로 FixedUpdate가 아니어도 안전하다.
             body.AddForce(transform.forward * driftBoostImpulse * driftCharge, ForceMode.VelocityChange);
+            OnDriftBoostFired?.Invoke(driftCharge);
         }
         driftCharge = 0f;
     }
@@ -215,6 +228,7 @@ public class TractionBikeController : MonoBehaviour
             if (kb.spaceKey.isPressed) brake = 1f;
         }
 
+        currentThrottle = throttle;
         ApplySteering();
         ApplyDrive(throttle, brake);
     }
