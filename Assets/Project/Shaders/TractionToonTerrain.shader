@@ -1,6 +1,10 @@
-// Cel-shaded terrain for URP. Deliberately narrow: exactly 4 splat layers, no normal/mask maps,
+// Cel-shaded terrain for URP. Deliberately narrow: exactly 5 splat layers, no normal/mask maps,
 // no holes, no terrain instancing — which is all TractionTerrainLayerBuilder produces. URP's
 // TerrainLit handles all of those cases and is far larger as a result.
+// 추가 생성: 4 -> 5장. 트랙 노면(Asphalt) 레이어가 다섯 번째로 늘어나면서 두 번째 컨트롤
+// 텍스처(_Control1)가 필요해졌다. 유니티 Terrain은 레이어를 4개씩 묶어 컨트롤맵을 나누므로
+// 5번째 레이어는 _Control1의 R 채널 하나만 쓴다 — 이건 셰이더그래프 전용 관례가 아니라
+// Terrain 렌더러가 스플랫 머티리얼에 이름 규칙으로 값을 꽂아주는 공통 동작이다.
 //
 // The anime look comes from quantizing the diffuse term into three bands and tinting the shaded
 // bands toward blue rather than just darkening them. PBR falloff is what makes stylized textures
@@ -28,6 +32,9 @@ Shader "Traction/Toon Terrain"
         [HideInInspector] _Splat1("Layer 1", 2D) = "grey" {}
         [HideInInspector] _Splat2("Layer 2", 2D) = "grey" {}
         [HideInInspector] _Splat3("Layer 3", 2D) = "grey" {}
+        // 추가 생성: 5번째 레이어(Asphalt)용 두 번째 컨트롤맵. R 채널만 쓴다.
+        [HideInInspector] _Control1("Control1 (R)", 2D) = "black" {}
+        [HideInInspector] _Splat4("Layer 4", 2D) = "grey" {}
     }
 
     SubShader
@@ -58,14 +65,16 @@ Shader "Traction/Toon Terrain"
 
         // Written by the terrain system per terrain, not per material — same buffer name URP uses.
         CBUFFER_START(_Terrain)
-            half4 _Splat0_ST, _Splat1_ST, _Splat2_ST, _Splat3_ST;
+            half4 _Splat0_ST, _Splat1_ST, _Splat2_ST, _Splat3_ST, _Splat4_ST;
         CBUFFER_END
 
         TEXTURE2D(_Control);    SAMPLER(sampler_Control);
+        TEXTURE2D(_Control1);   SAMPLER(sampler_Control1);
         TEXTURE2D(_Splat0);     SAMPLER(sampler_Splat0);
         TEXTURE2D(_Splat1);
         TEXTURE2D(_Splat2);
         TEXTURE2D(_Splat3);
+        TEXTURE2D(_Splat4);
 
         struct TerrainAttributes
         {
@@ -74,17 +83,24 @@ Shader "Traction/Toon Terrain"
             float2 texcoord   : TEXCOORD0;
         };
 
-        // Blends the four layers by the control map. Terrain guarantees the weights sum to 1, but a
-        // half-precision control map can drift, and unnormalized weights visibly brighten seams.
+        // Blends the five layers by the two control maps. Terrain guarantees each map's weights sum to
+        // 1 within itself, but a half-precision control map can drift, and unnormalized weights
+        // visibly brighten seams — so normalize across all five, not per-texture.
+        // 추가 생성: control1.r(5번째 레이어)까지 합쳐서 한 번에 정규화한다. _Control과 _Control1을
+        // 따로 정규화하면 두 맵의 가중치가 각자 1로 맞춰져 합이 2가 되고, 노면 경계가 두 배로 밝아진다.
         half3 SampleSplatAlbedo(float2 terrainUV)
         {
             half4 control = SAMPLE_TEXTURE2D(_Control, sampler_Control, terrainUV);
-            control /= max(dot(control, half4(1.0h, 1.0h, 1.0h, 1.0h)), 1e-4h);
+            half control1 = SAMPLE_TEXTURE2D(_Control1, sampler_Control1, terrainUV).r;
+            half total = max(dot(control, half4(1.0h, 1.0h, 1.0h, 1.0h)) + control1, 1e-4h);
+            control /= total;
+            control1 /= total;
 
             half3 albedo = control.r * SAMPLE_TEXTURE2D(_Splat0, sampler_Splat0, TRANSFORM_TEX(terrainUV, _Splat0)).rgb;
             albedo += control.g * SAMPLE_TEXTURE2D(_Splat1, sampler_Splat0, TRANSFORM_TEX(terrainUV, _Splat1)).rgb;
             albedo += control.b * SAMPLE_TEXTURE2D(_Splat2, sampler_Splat0, TRANSFORM_TEX(terrainUV, _Splat2)).rgb;
             albedo += control.a * SAMPLE_TEXTURE2D(_Splat3, sampler_Splat0, TRANSFORM_TEX(terrainUV, _Splat3)).rgb;
+            albedo += control1 * SAMPLE_TEXTURE2D(_Splat4, sampler_Splat0, TRANSFORM_TEX(terrainUV, _Splat4)).rgb;
             return albedo;
         }
         ENDHLSL

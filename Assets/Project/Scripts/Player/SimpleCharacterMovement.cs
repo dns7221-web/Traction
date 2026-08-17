@@ -6,11 +6,22 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(CharacterController))]
 public class SimpleCharacterMovement : MonoBehaviour
 {
-    // Defaults match the speeds the animation clips were authored for (see TractionLocomotionBuilder):
-    // walk.anim ≈ 1.4 m/s, running.anim ≈ 4.5 m/s. Moving faster than the clip was made for is what
-    // makes the feet slide, so these two and the blend tree thresholds have to move together.
+    // These are OUTPUTS of TractionLocomotionBuilder, not settings. Moving faster than the clip was
+    // made for is what makes the feet slide, so the walk speed, the run playback rate and the blend
+    // tree thresholds all have to come out of one calculation — and they do, in the builder. It
+    // overwrites both fields every time it runs, so editing them here alone does nothing lasting.
+    //
+    // Two things feed that calculation and neither is visible from this file. The clips carry an
+    // authored speed (walk ≈ 1.4 m/s, run ≈ 4.5 m/s at character scale 1), and the character's
+    // transform scale multiplies how much ground those clips actually cover — a 1.24x character walks
+    // 1.24x faster for free. Rescale the character and the builder has to be re-run.
+    //
+    // The run pace is the one deliberate departure: it is pinned to TractionLocomotionBuilder's
+    // TargetRunSpeed rather than to the clip, because crossing a 2km map at the clip's own pace is
+    // too slow to judge scale with. The rule above still holds — the builder speeds the run clip's
+    // playback by exactly the ratio, so it still covers as much ground per second as the controller.
     [SerializeField] private float walkSpeed = 1.4f;
-    [SerializeField] private float runSpeed = 4.5f;
+    [SerializeField] private float runSpeed = 6.5f;
     [SerializeField] private float rotationSpeed = 10f;
     [SerializeField] private float gravity = -20f;
     // Which pace the character starts in. Ctrl toggles between the two — it is a mode, not a

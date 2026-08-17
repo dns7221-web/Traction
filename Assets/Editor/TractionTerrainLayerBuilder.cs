@@ -32,6 +32,10 @@ public static class TractionTerrainLayerBuilder
         // Low contrast: the mountains cover most of the horizon, and a strong one turns to dither
         // noise once the mips kick in at that distance.
         new LayerRecipe("Rock", new Color(0.51f, 0.53f, 0.58f), 0.07f, 3f, 18f),
+        // 추가 생성: 트랙 노면. 검정에 가깝게 두면 툰 램프에서 그늘과 구분이 안 되므로 중간 명도로 잡고,
+        // 채도는 살짝 푸른 쪽에 둔다 — 주변 잔디/흙이 전부 따뜻한 색이라 그래야 노면이 띠로 읽힌다.
+        // 타일 4m는 바퀴(반지름 0.28m) 기준으로 속도감이 생기는 크기다. 크게 잡으면 고속에서 노면이 멈춰 보인다.
+        new LayerRecipe("Asphalt", new Color(0.33f, 0.34f, 0.37f), 0.05f, 9f, 4f),
     };
 
     [MenuItem("Tools/Traction/Build Terrain Layers")]

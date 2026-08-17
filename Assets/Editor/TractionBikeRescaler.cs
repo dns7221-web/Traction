@@ -62,6 +62,18 @@ public static class TractionBikeRescaler
             visual.localScale *= factor;
         }
 
+        // Measured after the scale, because that is what the wheels are about to be placed against.
+        // Axle height is tied to the radius rather than scaled on its own — a wheel resting on the
+        // ground has its axle exactly one radius above it, and drift between the two is what buries
+        // the bike or leaves it hovering. What that height is measured FROM is the ground line, and
+        // this model's ground line is not the rig's origin: it hangs well below its own pivot.
+        //
+        // Reading zero for it used to work, back when the builder placed the wheels from body
+        // proportions and put the model's lowest point at the origin by construction. Fitting the
+        // wheels to the mesh instead broke that quietly, and the wheels ended up a ground line's
+        // worth into the air — visible as gizmos floating over the bike rather than as any error.
+        float groundY = TractionBikeSetup.TryMeasureModelBounds(root, out Bounds model) ? model.min.y : 0f;
+
         foreach (WheelCollider wheel in new[] { front, rear })
         {
             Undo.RecordObject(wheel.transform, "Rescale Bike");
@@ -69,10 +81,7 @@ public static class TractionBikeRescaler
             Undo.RecordObject(wheel, "Rescale Bike");
             wheel.radius *= factor;
             wheel.suspensionDistance *= factor;
-            // Axle height is tied to radius, not scaled independently: a wheel resting on the
-            // ground has its axle exactly one radius up, and any drift between the two is what
-            // buries the bike or leaves it hovering.
-            position.y = wheel.radius;
+            position.y = groundY + wheel.radius;
             wheel.transform.localPosition = position;
 
             // The suspension has to hold the same mass over a shorter travel, so the spring rate
@@ -84,10 +93,11 @@ public static class TractionBikeRescaler
 
             wheel.forceAppPointDistance = wheel.radius;
 
-            // The wheel's own mesh, parented under the collider so TractionWheelVisual can drive it.
-            // It carries the model's scale just like the chassis visual does, so it has to shrink
-            // with everything else — left alone it stays at full size while the body shrinks, and
-            // the bike becomes two enormous wheels with nothing between them.
+            // Wheel meshes cut out by the splitter live under the collider, and carry the model's
+            // scale the same way the chassis visual does — left alone they stay full size while the
+            // body shrinks, and the bike becomes two enormous wheels with nothing between them.
+            // Nothing to do on a model whose wheels are their own parts: those hang off Visual and
+            // were already scaled with it above.
             foreach (Transform child in wheel.transform)
             {
                 Undo.RecordObject(child, "Rescale Bike");

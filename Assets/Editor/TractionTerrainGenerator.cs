@@ -4,7 +4,9 @@ using UnityEngine;
 public static class TractionTerrainGenerator
 {
     // How far from the center (0 = center, 1 = edge) the flat play area extends before mountains start ramping up.
-    private const float MountainStartRatio = 0.62f;
+    // 추가 생성: public으로 연 이유는 TractionTrackBuilder가 "트랙이 산맥에 묻히는지"를 이 값으로 판정하기 때문이다.
+    // 같은 숫자를 양쪽에 적어두면 한쪽만 고쳤을 때 경고가 조용히 틀린 값으로 나온다.
+    public const float MountainStartRatio = 0.62f;
     // Normalized peak height of the border mountains, relative to the Terrain's "Terrain Height" setting.
     private const float MountainHeight = 0.6f;
     // Fractal noise settings (layers multiple frequencies for a natural, non-repeating silhouette).

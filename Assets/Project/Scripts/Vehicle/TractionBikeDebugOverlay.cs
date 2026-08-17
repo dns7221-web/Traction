@@ -47,7 +47,9 @@ public class TractionBikeDebugOverlay : MonoBehaviour
             richText = true,
         };
 
-        GUILayout.BeginArea(new Rect(12f, 12f, 340f, 320f), GUI.skin.box);
+        // 추가 생성: 드리프트 게이지 줄이 늘어난 만큼 높이를 20px 더 준다 — 안 늘리면 아래 휠
+        // 정보(load/slip)가 박스 밖으로 잘려 보인다.
+        GUILayout.BeginArea(new Rect(12f, 12f, 340f, 340f), GUI.skin.box);
         GUILayout.Label("<b>Bike physics</b>  <size=11>(F3 to hide)</size>", style);
 
         float speed = controller.ForwardSpeed;
@@ -64,10 +66,22 @@ public class TractionBikeDebugOverlay : MonoBehaviour
             GUILayout.Label($"assist     {correction}", style);
         }
 
+        // 추가 생성: Q 드리프트 게이지. 숫자만 있으면 몇 %인지 즉시 안 읽혀서 막대도 같이 그린다.
+        string driftState = controller.DriftAssistActive ? "<color=#66ff99>HELD</color>" : "     ";
+        GUILayout.Label($"drift (Shift)  {driftState}  {DriftBar(controller.DriftCharge)} {controller.DriftCharge * 100f,4:F0}%", style);
+
         GUILayout.Space(6f);
         DrawWheel("front", frontWheel);
         DrawWheel("rear ", rearWheel);
         GUILayout.EndArea();
+    }
+
+    // 텍스트만으로 그리는 막대. 채워진 칸 수가 곧 충전율이라 숫자를 안 읽어도 한눈에 들어온다.
+    private static string DriftBar(float charge01)
+    {
+        const int Slots = 10;
+        int filled = Mathf.RoundToInt(Mathf.Clamp01(charge01) * Slots);
+        return "[" + new string('#', filled) + new string('-', Slots - filled) + "]";
     }
 
     private void DrawWheel(string label, WheelCollider wheel)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -17,7 +18,8 @@ public static class TractionBikeSetup
 {
     private const string RootName = "Bike";
     private const string WheelRootName = "Wheels";
-    private const string VisualRootName = "Visual";
+    // internal so the wheel editor can find the same child without hard-coding the name twice.
+    internal const string VisualRootName = "Visual";
     private const string SeatAnchorName = "SKT_Seat";
 
     // Dry mass of a mid-size motorcycle, plus a rider. WheelCollider's suspension defaults assume a
@@ -215,6 +217,207 @@ public static class TractionBikeSetup
                   "Scene 뷰의 녹색 화살표가 차체 앞쪽을 가리키는지 확인할 것.");
     }
 
+    // A wheel found in the model, with its box already expressed in the rig root's axes.
+    internal readonly struct WheelPart
+    {
+        public readonly Transform Part;
+        public readonly Bounds Bounds;
+
+        public WheelPart(Transform part, Bounds bounds)
+        {
+            Part = part;
+            Bounds = bounds;
+        }
+
+        // A tyre's box is centred on its axle and two radii tall, so the radius needs no fitting —
+        // it is read. Averaged across the two side-view extents because tread makes the box a hair
+        // taller than it is long, and taking the larger alone stands the collider proud of the wheel.
+        public float Radius => (Bounds.size.y + Bounds.size.z) * 0.25f;
+    }
+
+    // Picks the two wheel-shaped renderers under the bike.
+    //
+    // Three tests together, because no one of them is enough. A tyre is round seen from the side
+    // (its height and its length agree), thin across the bike, and big — roughly a third of the
+    // bike's whole height. A brake disc passes the first two and fails the third; a fairing panel
+    // passes the last two and fails the first; a fuel tank passes none.
+    //
+    // Only works on a model that ships its parts separately, which is worth testing for rather than
+    // assuming either way. The bike this project started on was a Sketchfab export chunked by vertex
+    // count rather than by part: every chunk spanned the whole bike and none of them was wheel
+    // shaped, which is why TractionWheelMeshSplitter had to exist at all.
+    internal static bool TryFindWheelParts(Transform root, out WheelPart front, out WheelPart rear)
+    {
+        front = default;
+        rear = default;
+
+        if (!TryMeasureModelBounds(root, out Bounds whole)) return false;
+
+        float bikeHeight = whole.size.y;
+        if (bikeHeight < 0.01f) return false;
+
+        List<WheelPart> candidates = new List<WheelPart>();
+        foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>())
+        {
+            // Collision proxies ship alongside the visible parts in this pack, and a box-shaped
+            // stand-in for a wheel scores as round.
+            if (renderer.name.Contains("crash_collider")) continue;
+
+            Bounds bounds = MeasurePartBoundsInRoot(root, renderer);
+            Vector3 size = bounds.size;
+            float diameter = Mathf.Max(size.y, size.z);
+            if (diameter < bikeHeight * 0.3f) continue;
+            if (Mathf.Min(size.y, size.z) < diameter * 0.8f) continue;
+            if (size.x > diameter * 0.6f) continue;
+
+            candidates.Add(new WheelPart(renderer.transform, bounds));
+        }
+
+        if (candidates.Count < 2) return false;
+
+        // The two furthest apart along the bike. Anything else that survives the shape test — a
+        // sprocket, a disc big enough to qualify — sits between the axles rather than beyond them.
+        candidates.Sort((l, r) => l.Bounds.center.z.CompareTo(r.Bounds.center.z));
+        rear = candidates[0];
+        front = candidates[candidates.Count - 1];
+        return true;
+    }
+
+    // Drives the model's own wheel parts from the WheelColliders, and undoes the mesh splitting if
+    // it was run.
+    //
+    // TractionWheelMeshSplitter exists for models that arrive as one merged mesh: it cuts the tyres
+    // out and leaves standalone wheel meshes behind. This pack ships its parts separately, so there
+    // is nothing to cut — running the splitter on it only guts the parts that should have been left
+    // alone and produces wheel meshes the scene then references from nowhere. That is recoverable
+    // because the scene objects are still prefab instances, and the prefab still points at the
+    // meshes as imported.
+    [MenuItem("Tools/Traction/Use Model Parts As Wheels")]
+    public static void UseModelPartsAsWheels()
+    {
+        GameObject selected = Selection.activeGameObject;
+        TractionBikeController bike = selected != null ? selected.GetComponentInParent<TractionBikeController>() : null;
+        if (bike == null)
+        {
+            Debug.LogError("[Traction] 바이크 리그(TractionBikeController가 붙은 오브젝트)를 선택하고 실행할 것.");
+            return;
+        }
+
+        Transform root = bike.transform;
+        int restored = RestoreOriginalMeshes(root);
+
+        if (!TryFindWheelParts(root, out WheelPart front, out WheelPart rear))
+        {
+            Debug.LogError("[Traction] 바퀴 모양의 부품을 찾지 못했다. 이 모델은 부품이 나뉘어 있지 않다 — " +
+                           "Split Wheels From Mesh 쪽을 쓸 것.");
+            return;
+        }
+
+        WheelCollider frontWheel = FindWheel(root, "WheelFront");
+        WheelCollider rearWheel = FindWheel(root, "WheelRear");
+        if (frontWheel == null || rearWheel == null)
+        {
+            Debug.LogError("[Traction] WheelFront / WheelRear를 찾을 수 없다.");
+            return;
+        }
+
+        // Fitted here rather than left to the Inspector's Fit Wheels button. The two steps have to
+        // happen in this order — a collider fitted against a gutted mesh reads the hole, not the
+        // tyre — and an ordering that only shows up as a slightly wrong radius is the kind that gets
+        // run backwards once and then chased for an hour.
+        //
+        // Through the same entry point the button uses, so the two cannot drift into disagreeing
+        // about what the answer is.
+        TractionBikeWheelEditor.FitToPart(frontWheel, root, front);
+        TractionBikeWheelEditor.FitToPart(rearWheel, root, rear);
+
+        BindWheelVisual(front, frontWheel, root);
+        BindWheelVisual(rear, rearWheel, root);
+        int removed = RemoveSplitterVisuals(root, front.Part, rear.Part);
+
+        Debug.Log($"[Traction] 앞 '{front.Part.name}', 뒤 '{rear.Part.name}'를 휠 콜라이더에 물렸다. " +
+                  $"반지름 {front.Radius:F3} / {rear.Radius:F3} m, " +
+                  $"휠베이스 {front.Bounds.center.z - rear.Bounds.center.z:F3} m. " +
+                  $"원본 메시 복구 {restored}개, 스플리터 산출물 제거 {removed}개.");
+    }
+
+    // The mesh as imported, taken from the prefab the scene object still instantiates. A split run
+    // only overrides the instance's MeshFilter, so the unmodified mesh is always one hop away.
+    private static int RestoreOriginalMeshes(Transform root)
+    {
+        int restored = 0;
+        foreach (MeshFilter filter in root.GetComponentsInChildren<MeshFilter>())
+        {
+            MeshFilter source = PrefabUtility.GetCorrespondingObjectFromSource(filter);
+            if (source == null || source.sharedMesh == null) continue;
+            if (source.sharedMesh == filter.sharedMesh) continue;
+
+            Undo.RecordObject(filter, "Use Model Parts As Wheels");
+            filter.sharedMesh = source.sharedMesh;
+            EditorUtility.SetDirty(filter);
+            restored++;
+        }
+        return restored;
+    }
+
+    // Moves a WheelCollider onto the wheel the part describes. Suspension travel goes with it: it is
+    // expressed as a fraction of the wheel, so a collider resized without it keeps a travel meant
+    // for whatever size it used to be.
+    internal static void ApplyWheelPart(WheelCollider wheel, Transform root, WheelPart part)
+    {
+        Undo.RecordObject(wheel.transform, "Fit Wheel From Part");
+        Undo.RecordObject(wheel, "Fit Wheel From Part");
+        wheel.transform.position = root.TransformPoint(part.Bounds.center);
+        wheel.radius = part.Radius;
+        wheel.suspensionDistance = part.Radius * 0.5f;
+    }
+
+    private static void BindWheelVisual(WheelPart part, WheelCollider wheel, Transform root)
+    {
+        TractionWheelVisual visual = part.Part.GetComponent<TractionWheelVisual>();
+        if (visual == null) visual = Undo.AddComponent<TractionWheelVisual>(part.Part.gameObject);
+
+        SerializedObject so = new SerializedObject(visual);
+        so.FindProperty("wheel").objectReferenceValue = wheel;
+        so.ApplyModifiedProperties();
+
+        // The part is driven by a world pose every frame, so where it sits now does not matter —
+        // but where its PIVOT sits does. TractionWheelVisual puts the pivot on the axle, so a mesh
+        // authored around anything else rides offset from the collider by that same amount, and no
+        // amount of collider tuning fixes it. Cheap to check, invisible until it is wrong.
+        Vector3 pivotInRoot = root.InverseTransformPoint(part.Part.position);
+        float offset = Vector3.Distance(pivotInRoot, part.Bounds.center);
+        if (offset > part.Radius * 0.1f)
+        {
+            Debug.LogWarning($"[Traction] '{part.Part.name}'의 피벗이 바퀴 중심에서 {offset:F3} m 떨어져 있다. " +
+                             "회전축이 어긋나 보이면 빈 오브젝트를 축 위치에 두고 그 밑으로 넣을 것.");
+        }
+    }
+
+    // The standalone wheel objects a split run leaves behind. Once the model's own parts are doing
+    // the job these are duplicates at best, and here they are worse than that — the scene no longer
+    // references the meshes they were given, so they draw nothing while still occupying the axles.
+    private static int RemoveSplitterVisuals(Transform root, Transform frontPart, Transform rearPart)
+    {
+        int removed = 0;
+        foreach (TractionWheelVisual visual in root.GetComponentsInChildren<TractionWheelVisual>(true))
+        {
+            if (visual.transform == frontPart || visual.transform == rearPart) continue;
+            Undo.DestroyObjectImmediate(visual.gameObject);
+            removed++;
+        }
+        return removed;
+    }
+
+    private static WheelCollider FindWheel(Transform root, string name)
+    {
+        foreach (WheelCollider wheel in root.GetComponentsInChildren<WheelCollider>())
+        {
+            if (wheel.name == name) return wheel;
+        }
+        return null;
+    }
+
     private static WheelCollider CreateWheel(Transform parent, string name, Vector3 localPosition,
         float radius, float bodyMass)
     {
@@ -270,7 +473,66 @@ public static class TractionBikeSetup
     // so a rotated model's reported extents belong to the world's axes, not the model's — feeding
     // those straight into a differently-oriented parent mixes up which extent is length and which
     // is height.
-    private static Bounds MeasureBoundsInSpace(Transform space, Transform target)
+    // The whole model's box in the rig root's axes, built from the same tight per-part boxes the
+    // wheel test uses so that a threshold expressed as a fraction of it means what it says.
+    //
+    // Its min.y is the bike's ground line, which is NOT the rig's origin — this model hangs well
+    // below its own pivot. Anything that places a part relative to the ground has to ask for it
+    // rather than assume zero.
+    internal static bool TryMeasureModelBounds(Transform root, out Bounds bounds)
+    {
+        bounds = new Bounds();
+        Renderer[] renderers = root.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) return false;
+
+        bounds = MeasurePartBoundsInRoot(root, renderers[0]);
+        foreach (Renderer renderer in renderers)
+        {
+            bounds.Encapsulate(MeasurePartBoundsInRoot(root, renderer));
+        }
+        return true;
+    }
+
+    // One part's box in the rig root's axes, taken from the mesh's own local box.
+    //
+    // Not from Renderer.bounds, which is a WORLD axis-aligned box: re-expressing that in the root's
+    // axes boxes a box, and every degree the bike sits away from the world axes inflates the result
+    // twice over — once going out, once coming back. On a wheel that reads as a radius several
+    // centimetres too large, and the error changes with how the bike happens to be parked, which
+    // makes it look like a tuning problem rather than a measurement one. Going through the mesh's
+    // local box instead leaves one conversion, and that one is exact whenever the part sits square
+    // to the rig, which every part of an imported model does.
+    internal static Bounds MeasurePartBoundsInRoot(Transform root, Renderer renderer)
+    {
+        MeshFilter filter = renderer.GetComponent<MeshFilter>();
+        if (filter == null || filter.sharedMesh == null)
+        {
+            return MeasureBoundsInSpace(root, renderer.transform);
+        }
+
+        return TransformBounds(filter.sharedMesh.bounds,
+                               root.worldToLocalMatrix * renderer.transform.localToWorldMatrix);
+    }
+
+    private static Bounds TransformBounds(Bounds source, Matrix4x4 transform)
+    {
+        Vector3 min = Vector3.positiveInfinity;
+        Vector3 max = Vector3.negativeInfinity;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = source.min + Vector3.Scale(source.size,
+                new Vector3(i & 1, (i >> 1) & 1, (i >> 2) & 1));
+            Vector3 moved = transform.MultiplyPoint3x4(corner);
+            min = Vector3.Min(min, moved);
+            max = Vector3.Max(max, moved);
+        }
+
+        Bounds result = new Bounds();
+        result.SetMinMax(min, max);
+        return result;
+    }
+
+    internal static Bounds MeasureBoundsInSpace(Transform space, Transform target)
     {
         Bounds world = MeasureWorldBounds(target);
 

@@ -5,15 +5,20 @@ using UnityEngine;
 // gentle rises, gravel as scree at the mountain base, rock on the cliffs. Because it derives
 // everything from height and slope, re-running TractionTerrainGenerator and then this keeps the two
 // in sync — hand-painted splatmaps would have to be redone every time the heightmap changes.
+//
+// 추가 생성: 여기에 트랙이 붙었다. 노면과 갓길은 경사가 아니라 중심선까지의 거리에서 나온다.
+// 높이·경사는 "지형이 어떻게 생겼나"를 말해주지만 트랙은 지형이 아니라 설계이기 때문에,
+// 같은 폴리라인을 지형 카빙과 스플랫이 함께 읽는 구조를 유지한다.
 public static class TractionTerrainPainter
 {
     private const string LayerFolder = "Assets/Project/Terrain";
     // Order matters: these indices are what the weight calculation writes into.
-    private static readonly string[] LayerNames = { "Grass", "Dirt", "Gravel", "Rock" };
+    private static readonly string[] LayerNames = { "Grass", "Dirt", "Gravel", "Rock", "Asphalt" };
     private const int Grass = 0;
     private const int Dirt = 1;
     private const int Gravel = 2;
     private const int Rock = 3;
+    private const int Asphalt = 4; // 추가 생성
 
     // Slope thresholds in degrees. Rock starts below the 43.5 degree average of the border mountains
     // so the blocking ring reads as cliff all the way down, not just at the peaks.
@@ -22,16 +27,23 @@ public static class TractionTerrainPainter
     private const float RockSlopeStart = 26f;
     private const float RockSlopeFull = 42f;
 
-    // Normalized height (0-1 of the terrain's max height). The play area is flat, so anything with
-    // real elevation is already mountain.
-    private const float GravelHeightStart = 0.02f;
-    private const float GravelHeightFull = 0.07f;
-    private const float RockHeightStart = 0.10f;
-    private const float RockHeightFull = 0.28f;
+    // 추가 생성: 높이 임계값을 상수로 적지 않고 구릉 높이의 배수로 잡는다.
+    // 이전에는 "플레이 구역은 평평하다"는 전제 위에 0.02/0.07 같은 절대값이 박혀 있었는데,
+    // 트랙 빌더가 구릉(최고 35m)을 넣는 순간 그 전제가 깨져서 플레이 구역 전체가 자갈로 덮인다.
+    // 배수로 두면 구릉 진폭을 바꿔도 따라온다.
+    private const float GravelHeightStartScale = 1.25f;
+    private const float GravelHeightFullScale = 2.2f;
+    private const float RockHeightStartScale = 2.6f;
+    private const float RockHeightFullScale = 5.5f;
 
     // Breaks up the boundaries so transitions follow terrain rather than perfect contour lines.
     private const float JitterFrequency = 26f;
     private const float SlopeJitter = 5f;
+
+    // 추가 생성: 노면/갓길 경계를 부드럽게 만드는 페더 폭(m).
+    // 알파맵 픽셀이 약 2m라 이보다 좁게 잡으면 계단이 그대로 보인다.
+    private const float AsphaltFeather = 2f;
+    private const float ShoulderFeather = 3.5f;
 
     [MenuItem("Tools/Traction/Paint Terrain By Slope")]
     public static void PaintTerrain()
@@ -57,6 +69,22 @@ public static class TractionTerrainPainter
         float[,,] weights = new float[res, res, layers.Length];
         float maxHeight = data.size.y;
 
+        // 추가 생성: 구릉 높이를 기준으로 자갈/바위가 시작하는 높이를 잡는다.
+        float hillTop = maxHeight > 0f ? TractionTrackBuilder.HillAmplitude / maxHeight : 0.05f;
+        float gravelHeightStart = hillTop * GravelHeightStartScale;
+        float gravelHeightFull = hillTop * GravelHeightFullScale;
+        float rockHeightStart = hillTop * RockHeightStartScale;
+        float rockHeightFull = hillTop * RockHeightFullScale;
+
+        // 추가 생성: 트랙이 있으면 알파맵 해상도로 거리장을 만든다.
+        // 높이는 필요 없으므로 centerlineHeights에 null을 넘긴다 — 여기서 쓰는 건 거리뿐이다.
+        TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
+        TractionTrackField field = null;
+        if (track != null)
+        {
+            field = track.BuildField(terrain, res, track.SampleCenterline(), null);
+        }
+
         for (int y = 0; y < res; y++)
         {
             for (int x = 0; x < res; x++)
@@ -70,14 +98,34 @@ public static class TractionTerrainPainter
                 float jitter = (Mathf.PerlinNoise(u * JitterFrequency, v * JitterFrequency) - 0.5f) * 2f * SlopeJitter;
                 slope += jitter;
 
+                // 추가 생성: 노면과 갓길이 먼저 자기 몫을 가져가고, 남은 몫만 경사 규칙이 나눠 갖는다.
+                // 순서를 뒤집으면 언덕을 깎아 만든 노면이 "경사가 있다"는 이유로 흙이 되어버린다.
+                float asphalt = 0f;
+                float shoulderGravel = 0f;
+                if (field != null)
+                {
+                    float distance = field.Distance[field.Index(x, y)];
+                    if (!float.IsPositiveInfinity(distance))
+                    {
+                        float roadEdge = track.RoadHalfWidth;
+                        float shoulderEdge = roadEdge + track.ShoulderWidth;
+
+                        asphalt = 1f - Smooth(distance, roadEdge, roadEdge + AsphaltFeather);
+                        // 갓길은 노면 바깥 띠. 코스를 벗어나는 순간 그립이 바뀌는 지점이 여기다.
+                        shoulderGravel = (1f - asphalt) * (1f - Smooth(distance, shoulderEdge, shoulderEdge + ShoulderFeather));
+                    }
+                }
+
+                float budget = Mathf.Clamp01(1f - asphalt - shoulderGravel);
+
                 // Rock wins wherever it applies, so compute it first and give the softer layers
                 // whatever weight is left. Otherwise cliffs come out muddy.
                 float rock = Mathf.Max(
                     Smooth(slope, RockSlopeStart, RockSlopeFull),
-                    Smooth(height, RockHeightStart, RockHeightFull) * 0.9f);
-                float remaining = 1f - rock;
+                    Smooth(height, rockHeightStart, rockHeightFull) * 0.9f) * budget;
+                float remaining = budget - rock;
 
-                float gravel = Smooth(height, GravelHeightStart, GravelHeightFull) * remaining * 0.55f;
+                float gravel = Smooth(height, gravelHeightStart, gravelHeightFull) * remaining * 0.55f;
                 remaining -= gravel;
 
                 float dirt = Smooth(slope, DirtSlopeStart, DirtSlopeFull) * remaining;
@@ -85,8 +133,9 @@ public static class TractionTerrainPainter
 
                 weights[y, x, Grass] = grass;
                 weights[y, x, Dirt] = dirt;
-                weights[y, x, Gravel] = gravel;
+                weights[y, x, Gravel] = gravel + shoulderGravel;
                 weights[y, x, Rock] = rock;
+                weights[y, x, Asphalt] = asphalt;
 
                 Normalize(weights, y, x, layers.Length);
             }
@@ -95,7 +144,9 @@ public static class TractionTerrainPainter
         data.SetAlphamaps(0, 0, weights);
         EditorUtility.SetDirty(data);
         AssetDatabase.SaveAssets();
-        Debug.Log($"[Traction] 터레인 페인팅 완료: {res}x{res} 알파맵, 레이어 {layers.Length}개.");
+
+        string trackNote = field != null ? "트랙 포함" : "트랙 없음(TractionTrackPath 미발견)";
+        Debug.Log($"[Traction] 터레인 페인팅 완료: {res}x{res} 알파맵, 레이어 {layers.Length}개, {trackNote}.");
     }
 
     private static TerrainLayer[] LoadLayers()

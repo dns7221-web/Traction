@@ -61,6 +61,24 @@ public class TractionBikeController : MonoBehaviour
     [SerializeField] private float maxCorneringLean = 45f;
     [SerializeField] private float steerSmoothing = 8f;
 
+    [Header("Drift Assist (Left Shift)")]
+    // 추가 생성: 명조(Wuthering Waves) 바이크의 드리프트-부스트를 참고한 라이더 기술.
+    // 기본 상태는 지금 물리 그대로(가혹함)를 유지하고, 누르고 도는 동안에만 린 한계를 풀어준다.
+    // R은 이미 "넘어진 바이크 세우기"에 쓰이고 있어서 겹치면 코너 중 R을 눌렀을 때 속도가
+    // 통째로 0이 되는 사고가 나기 때문에 별도 키로 뺐다. 처음엔 Q로 넣었는데, A(왼쪽 조향)와
+    // 같은 손 반대쪽 끝이라 왼쪽 코너에서 동시에 누르기 불편했다 — Shift는 A/D를 짚은 손 그대로
+    // 새끼손가락이 얹혀 있는 자리라 왼쪽 코너링 중에도 자세가 안 바뀐다.
+    [SerializeField] private float driftLeanBonus = 16f;
+    // 게이지는 실제로 돌고 있을 때만 찬다 — 제자리에서 Q만 누르고 있어도 부스트가 쌓이면
+    // "기술"이 아니라 그냥 버튼이 되어버린다.
+    [SerializeField] private float driftChargeRate = 0.6f;
+    [SerializeField] private float driftMinSpeedToCharge = 3f;
+    // 이만큼도 못 채웠으면 뗐을 때 아무 일도 없다 — 실수로 톡 건드린 것까지 부스트로 치면
+    // 게이지가 있다는 게 무의미해진다.
+    [SerializeField] private float driftMinChargeToBoost = 0.15f;
+    // 완충 상태에서 뗐을 때 더해지는 순간 속도(m/s). ForceMode.VelocityChange라 질량과 무관하다.
+    [SerializeField] private float driftBoostImpulse = 14f;
+
     [Header("Chassis")]
     // Measured from the midpoint of the two axles rather than from the Rigidbody's automatic centre
     // of mass. The automatic value is the average of the colliders, which for a bike sits far too
@@ -71,6 +89,8 @@ public class TractionBikeController : MonoBehaviour
     private Rigidbody body;
     private float steerInput;
     private float currentSteerAngle;
+    private bool driftHeld;
+    private float driftCharge;
 
     // Whether this bike is the thing the player is currently driving. Off by default: a parked bike
     // that still reads the keyboard would be steered and throttled while the player is walking
@@ -82,10 +102,18 @@ public class TractionBikeController : MonoBehaviour
     // Owned here rather than duplicated in TractionBikeBalance. The steering limit and the balance
     // target are two consequences of the same number, and letting each keep its own copy is how
     // they end up disagreeing — the steering allows a corner the balance refuses to lean into.
-    public float MaxCorneringLean => maxCorneringLean;
+    //
+    // 추가 생성: Shift를 누르고 있는 동안 driftLeanBonus를 더한다. 여기 한 곳에서만 더하면 조향
+    // 한계(SteerLimitAtCurrentSpeed)와 밸런스의 목표 린(TractionBikeBalance.ComputeTargetLean)
+    // 양쪽에 자동으로 같이 반영된다 — 어느 한쪽만 완화하면 "조향은 도는데 몸은 안 눕는다" 또는
+    // 그 반대의 불일치가 난다.
+    public float MaxCorneringLean => maxCorneringLean + (driftHeld ? driftLeanBonus : 0f);
     // Surfaced for the debug overlay. Both of these decide how far the bike is asked to lean, so
     // when a small steering input demands a huge lean, these are the two numbers to read first.
     public float SteerLimit => SteerLimitAtCurrentSpeed();
+    // 추가 생성: F3 오버레이가 게이지를 그리기 위해 읽는다.
+    public float DriftCharge => driftCharge;
+    public bool DriftAssistActive => driftHeld;
 
     // Read by TractionBikeBalance to work out how far the bike should be leaning for the corner it
     // is currently taking, and by the debug overlay.
@@ -135,6 +163,40 @@ public class TractionBikeController : MonoBehaviour
         {
             ResetUpright();
         }
+
+        UpdateDriftAssist(kb);
+    }
+
+    // 추가 생성: Shift를 누르고 도는 동안 게이지가 차고, 떼는 순간 그만큼 부스트가 터진다.
+    // 실제로 조향 중일 때만 채우는 이유는 위 필드 주석과 같다 — "기술"이라는 틀을 유지하려면
+    // 아무 때나 눌러서 되는 버튼이면 안 된다.
+    private void UpdateDriftAssist(Keyboard kb)
+    {
+        bool wasHeld = driftHeld;
+        driftHeld = kb.leftShiftKey.isPressed;
+
+        bool activelyTurning = Mathf.Abs(steerInput) > 0.1f;
+        bool fastEnough = Mathf.Abs(ForwardSpeed) > driftMinSpeedToCharge;
+        if (driftHeld && activelyTurning && fastEnough && IsGrounded)
+        {
+            driftCharge = Mathf.Clamp01(driftCharge + driftChargeRate * Time.deltaTime);
+        }
+
+        if (wasHeld && !driftHeld)
+        {
+            ReleaseDriftBoost();
+        }
+    }
+
+    private void ReleaseDriftBoost()
+    {
+        if (driftCharge >= driftMinChargeToBoost)
+        {
+            // VelocityChange는 질량과 무관하게 정확히 이 값만큼 속도를 더한다 — Force와 달리
+            // 매 프레임 걸리는 게 아니라 한 번만 적용되므로 FixedUpdate가 아니어도 안전하다.
+            body.AddForce(transform.forward * driftBoostImpulse * driftCharge, ForceMode.VelocityChange);
+        }
+        driftCharge = 0f;
     }
 
     private void FixedUpdate()
@@ -166,8 +228,12 @@ public class TractionBikeController : MonoBehaviour
         frontWheel.steerAngle = currentSteerAngle;
     }
 
-    // The largest steering angle whose required lean still fits inside maxCorneringLean, from
+    // The largest steering angle whose required lean still fits inside MaxCorneringLean, from
     // tan(lean) = v^2 * tan(steer) / (g * wheelbase) solved for steer.
+    //
+    // 추가 생성: 필드(maxCorneringLean)가 아니라 프로퍼티(MaxCorneringLean)를 읽는다. 필드를 직접
+    // 읽으면 Q 드리프트 보너스가 밸런스의 목표 린에는 반영되면서 여기 조향 한계에는 안 걸려서,
+    // "몸은 더 눕는데 핸들은 그만큼 안 꺾이는" 불일치가 난다.
     private float SteerLimitAtCurrentSpeed()
     {
         float speed = Mathf.Abs(ForwardSpeed);
@@ -176,7 +242,7 @@ public class TractionBikeController : MonoBehaviour
         if (speed < 1f) return maxSteerAngle;
 
         float tanSteer = Physics.gravity.magnitude * Wheelbase
-                         * Mathf.Tan(maxCorneringLean * Mathf.Deg2Rad) / (speed * speed);
+                         * Mathf.Tan(MaxCorneringLean * Mathf.Deg2Rad) / (speed * speed);
         return Mathf.Min(maxSteerAngle, Mathf.Atan(tanSteer) * Mathf.Rad2Deg);
     }
 

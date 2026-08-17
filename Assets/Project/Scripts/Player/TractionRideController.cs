@@ -159,6 +159,14 @@ public class TractionRideController : MonoBehaviour
             {
                 riderAnimator.runtimeAnimatorController = ridingAnimatorController;
             }
+            // Root motion off, explicitly. The riding capture carries its own root movement, and the
+            // rider is parented to the seat — so with this on the rider drifts out of the saddle
+            // while the bike carries on without them. It happens to be off already because the
+            // locomotion builder turned it off once, but that is luck, not a guarantee: swapping the
+            // controller is exactly the moment a stale value would take effect, and the symptom
+            // (rider sliding off) reads as a bad seat or a bad socket rather than as a flag.
+            riderAnimator.applyRootMotion = false;
+            SeatHipsOnAnchor(bike.SeatAnchor);
         }
         SetRiderVisible(!hideRiderWhileRiding);
 
@@ -166,6 +174,31 @@ public class TractionRideController : MonoBehaviour
         // alignYaw: the camera swings round behind the bike as it turns. Steering is only readable
         // from behind — seen from the front, left and right swap and the controls feel inverted.
         if (cameraPivot != null) cameraPivot.Follow(bike.transform, ridingPivotOffset, true);
+    }
+
+    // Drops the rider onto the saddle instead of onto their own feet.
+    //
+    // The rider's origin is at their feet. Parenting that origin to the seat anchor therefore stands
+    // them ON the saddle — the whole body ends up a leg-length too high, which is the "rides along
+    // in a T-pose above the seat" symptom. The riding capture is authored with its root near the
+    // ground and the hips raised to saddle height, so origin-on-anchor double-counts that height.
+    //
+    // The offset is measured, not written down. How high a clip puts the hips differs per clip, and
+    // it scales with the character, so any constant here would be wrong the next time either
+    // changes. Update(0) evaluates the freshly-assigned controller's first frame right now, so the
+    // hips can be read where they actually landed and the whole rider shifted by the difference.
+    //
+    // Safe to do before the IK rig fades in: the rig starts at weight 0, so nothing is pulling the
+    // limbs while this measurement is taken.
+    private void SeatHipsOnAnchor(Transform anchor)
+    {
+        if (anchor == null || !riderAnimator.isHuman) return;
+
+        riderAnimator.Update(0f);
+        Transform hips = riderAnimator.GetBoneTransform(HumanBodyBones.Hips);
+        if (hips == null) return;
+
+        transform.position += anchor.position - hips.position;
     }
 
     private void Dismount()
