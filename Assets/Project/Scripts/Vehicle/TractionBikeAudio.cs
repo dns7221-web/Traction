@@ -56,6 +56,12 @@ public class TractionBikeAudio : MonoBehaviour
     private void Awake()
     {
         controller = GetComponent<TractionBikeController>();
+        // 추가 생성: 볼륨을 Awake에서 0으로 눌러둔다. AudioSource의 Play On Awake는 유니티가
+        // Awake 시점에 볼륨 그대로(보통 1) 재생을 시작하는데, 스크립트가 볼륨을 잡는 건 Start라
+        // 그 사이에 원본 클립이 최대 음량으로 터진다 — 타지도 않았는데 엔진음이 한 번 울리는
+        // 증상이 이것이었다. Play On Awake를 꺼도 되지만, 꺼는 걸 잊어도 안전하도록 여기서 막는다.
+        if (engineSource != null) engineSource.volume = 0f;
+        if (windSource != null) windSource.volume = 0f;
         // 3D로 두지 않으면 카메라가 어디에 있든 같은 크기로 들려서 거리감이 사라진다.
         if (engineSource != null) engineSource.spatialBlend = 1f;
         if (windSource != null) windSource.spatialBlend = 1f;
