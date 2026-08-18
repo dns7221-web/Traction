@@ -44,6 +44,19 @@ public class TractionBikeController : MonoBehaviour
     // rolling resistance until there is a drivetrain to model them properly.
     [SerializeField] private float engineBrakeTorque = 120f;
 
+    // 추가 생성: 공기저항 계수. 가속도로 직접 표현하므로 질량과 무관하다 (a = c * v^2).
+    //
+    // maxSpeed는 모터 토크만 자르기 때문에 내리막에서는 중력이 계속 밀어 상한을 넘긴다.
+    // 23번 녹화에서 137 km/h까지 올라갔는데, 이건 상한 대비 +27%다. 그 결과 하중이 v^2로
+    // 커져서 컴프레션 구간에서 서스펜션이 travel 0%까지 바닥을 쳤고, 조향 한계도 0.66도까지
+    // 좁아졌다.
+    //
+    // 속도를 강제로 자르지 않고 공기저항을 넣는 이유: 실제로 내리막 종단속도를 정하는 게
+    // 이것이고, 평지 최고속에는 거의 영향이 없으면서 내리막만 자연스럽게 잡힌다. 0.0008이면
+    // 33 m/s에서 감속 0.9 m/s^2로 9%대 경사의 중력 성분과 균형을 이룬다 (= 그 경사의 종단속도).
+    // 0으로 두면 공기저항 없는 이전 거동으로 돌아간다.
+    [SerializeField] private float dragCoefficient = 0.0008f;
+
     [Header("Steering")]
     // Bikes steer through far smaller handlebar angles than cars steer their wheels. This is the
     // limit at a standstill; at speed the real limit is far tighter and comes from the lean below.
@@ -78,6 +91,10 @@ public class TractionBikeController : MonoBehaviour
     [SerializeField] private float driftMinChargeToBoost = 0.15f;
     // 완충 상태에서 뗐을 때 더해지는 순간 속도(m/s). ForceMode.VelocityChange라 질량과 무관하다.
     [SerializeField] private float driftBoostImpulse = 14f;
+    // 추가 생성: 부스트가 밀어올릴 수 있는 속도 상한(m/s). maxSpeed는 "엔진으로 낼 수 있는 순항
+    // 속도"고 이쪽은 "기술로 잠깐 넘길 수 있는 속도"라서 별도 숫자다. 이게 없으면 코너마다
+    // 부스트가 누적돼 속도가 무한정 올라간다 — 영상 50초의 31.8 m/s(상한 30)가 그 시작이었다.
+    [SerializeField] private float driftBoostSpeedCeiling = 40f;
 
     [Header("Chassis")]
     // Measured from the midpoint of the two axles rather than from the Rigidbody's automatic centre
@@ -91,6 +108,8 @@ public class TractionBikeController : MonoBehaviour
     private float currentSteerAngle;
     private bool driftHeld;
     private float driftCharge;
+    // 추가 생성: 사운드(TractionBikeAudio)가 읽는다. FixedUpdate 지역 변수로만 두면 밖에서 볼 수 없다.
+    private float throttleInput;
 
     // Whether this bike is the thing the player is currently driving. Off by default: a parked bike
     // that still reads the keyboard would be steered and throttled while the player is walking
@@ -114,6 +133,10 @@ public class TractionBikeController : MonoBehaviour
     // 추가 생성: F3 오버레이가 게이지를 그리기 위해 읽는다.
     public float DriftCharge => driftCharge;
     public bool DriftAssistActive => driftHeld;
+    // 추가 생성: 엔진음이 스로틀 개도와 속도 상한을 읽는다. 사운드 쪽에서 maxSpeed를 따로 들고
+    // 있으면 물리 쪽 상한을 바꿨을 때 조용히 어긋난다 — 숫자의 주인은 한 곳이어야 한다.
+    public float ThrottleInput => throttleInput;
+    public float MaxSpeed => maxSpeed;
 
     // Read by TractionBikeBalance to work out how far the bike should be leaning for the corner it
     // is currently taking, and by the debug overlay.
@@ -192,9 +215,27 @@ public class TractionBikeController : MonoBehaviour
     {
         if (driftCharge >= driftMinChargeToBoost)
         {
-            // VelocityChange는 질량과 무관하게 정확히 이 값만큼 속도를 더한다 — Force와 달리
-            // 매 프레임 걸리는 게 아니라 한 번만 적용되므로 FixedUpdate가 아니어도 안전하다.
-            body.AddForce(transform.forward * driftBoostImpulse * driftCharge, ForceMode.VelocityChange);
+            // 추가 생성: 부스트 방향을 수평면에 투영한다. transform.forward는 차체가 향한 방향이라
+            // 노즈가 들려 있으면 Y 성분이 섞이는데, 14 m/s 임펄스는 10도만 들려도 2.4 m/s가 위로
+            // 꽂힌다 — 언덕이나 크레스트에서 Shift를 떼면 바이크가 그대로 발사되던 원인이다.
+            // 지형 경사면이 아니라 월드 수평을 기준으로 삼는 이유: 내리막에서 살짝 지면 쪽으로
+            // 눌리는 건 안전한 방향이고, 오르막에서 위로 뜨는 것만 확실히 막으면 된다.
+            Vector3 boostDirection = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            if (boostDirection.sqrMagnitude > 0.0001f)
+            {
+                boostDirection.Normalize();
+
+                // 추가 생성: 남은 여유분만큼만 더한다. VelocityChange는 ApplyDrive의 maxSpeed 차단을
+                // 거치지 않아서(그쪽은 motorTorque만 자른다) 상한을 여기서 직접 걸어야 한다.
+                float headroom = Mathf.Max(0f, driftBoostSpeedCeiling - ForwardSpeed);
+                float impulse = Mathf.Min(driftBoostImpulse * driftCharge, headroom);
+                if (impulse > 0f)
+                {
+                    // VelocityChange는 질량과 무관하게 정확히 이 값만큼 속도를 더한다 — Force와 달리
+                    // 매 프레임 걸리는 게 아니라 한 번만 적용되므로 FixedUpdate가 아니어도 안전하다.
+                    body.AddForce(boostDirection * impulse, ForceMode.VelocityChange);
+                }
+            }
         }
         driftCharge = 0f;
     }
@@ -215,8 +256,27 @@ public class TractionBikeController : MonoBehaviour
             if (kb.spaceKey.isPressed) brake = 1f;
         }
 
+        throttleInput = throttle;
+
+        ApplyAerodynamicDrag();
+
         ApplySteering();
         ApplyDrive(throttle, brake);
+    }
+
+    // 속도의 제곱에 비례해 진행 방향 반대로 작용한다. 전방 축이 아니라 실제 속도 벡터를 쓰는
+    // 이유: 공중에서 아래로 떨어지는 성분에도 저항이 걸려야 하고, 옆으로 미끄러지는 성분도
+    // 마찬가지다. 전방 축만 쓰면 옆미끄러짐이 공짜가 된다.
+    private void ApplyAerodynamicDrag()
+    {
+        if (dragCoefficient <= 0f) return;
+
+        Vector3 velocity = body.linearVelocity;
+        float speed = velocity.magnitude;
+        if (speed < 0.1f) return;
+
+        // ForceMode.Acceleration이라 질량을 바꿔도 이 계수의 의미가 유지된다.
+        body.AddForce(-velocity / speed * (dragCoefficient * speed * speed), ForceMode.Acceleration);
     }
 
     private void ApplySteering()

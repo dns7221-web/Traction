@@ -330,6 +330,58 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 433030, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
   m_PrefabInstance: {fileID: 1888772104}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &344609508
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 344609510}
+  - component: {fileID: 344609509}
+  m_Layer: 0
+  m_Name: Traction Race Director
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &344609509
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 344609508}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e4ae8c20e000ee409a83a2c69e99d94, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TractionRaceDirector
+  track: {fileID: 1849227869}
+  target: {fileID: 1137009854}
+  sectorCount: 4
+  offTrackMargin: 1.5
+  respawnKey: 34
+  respawnSetback: 25
+  showHud: 1
+  hudToggleKey: 97
+--- !u!4 &344609510
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 344609508}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -307.37607, y: 41.36581, z: 158.73477}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &389095055
 GameObject:
   m_ObjectHideFlags: 0
@@ -967,6 +1019,7 @@ GameObject:
   - component: {fileID: 1137009851}
   - component: {fileID: 1137009850}
   - component: {fileID: 1137009849}
+  - component: {fileID: 1137009855}
   m_Layer: 0
   m_Name: Bike
   m_TagString: Untagged
@@ -1035,6 +1088,7 @@ MonoBehaviour:
   driftMinSpeedToCharge: 3
   driftMinChargeToBoost: 0.15
   driftBoostImpulse: 14
+  driftBoostSpeedCeiling: 40
   centerOfMassOffset: {x: 0, y: -0.1, z: 0}
 --- !u!65 &1137009852
 BoxCollider:
@@ -1092,8 +1146,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1137009848}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.021857392, y: -0, z: -0, w: 0.9997611}
-  m_LocalPosition: {x: 1.692, y: 0.473, z: -0.608}
+  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
+  m_LocalPosition: {x: 226.9, y: 18.022171, z: -358.7}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -1106,6 +1160,24 @@ Transform:
   - {fileID: 389095056}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: -2.505, y: 0, z: 0}
+--- !u!114 &1137009855
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1137009848}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4a3ae6b16c480d045a918e20bf5398a6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TractionBikeCornering
+  yawResponse: 6
+  maxYawAcceleration: 12
+  minSpeed: 2
+  leanClamp: 70
+  lateralGrip: 0
+  driftLateralGripScale: 0.35
 --- !u!1 &1183902177
 GameObject:
   m_ObjectHideFlags: 0
@@ -1410,28 +1482,89 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TractionTrackPath
   controlPoints:
-  - {x: -245, y: 0, z: -228}
-  - {x: -155, y: 0, z: -298}
-  - {x: -15, y: 0, z: -320}
-  - {x: 125, y: 0, z: -323}
-  - {x: 206.17, y: 0, z: -342.03}
-  - {x: 290.74, y: 0, z: -342.03}
-  - {x: 375.32, y: 0, z: -306.42}
-  - {x: 384.22, y: 0, z: -217.4}
-  - {x: 308.55, y: 0, z: -175.11}
-  - {x: 225, y: 0, z: -168}
-  - {x: 135, y: 0, z: -98}
-  - {x: 45, y: 6, z: -68}
-  - {x: -35, y: 0, z: -8}
-  - {x: -115, y: 0, z: 52}
-  - {x: -185, y: 0, z: 152}
-  - {x: -225, y: 0, z: 252}
-  - {x: -275, y: 0, z: 322}
-  - {x: -335, y: 0, z: 272}
-  - {x: -345, y: 0, z: 172}
-  - {x: -325, y: 10, z: 52}
-  - {x: -295, y: 0, z: -78}
-  - {x: -270, y: 0, z: -168}
+  - {x: 226.9, y: 0, z: -358.7}
+  - {x: 347.8, y: 1.99, z: -358.7}
+  - {x: 470.7, y: 4, z: -358.7}
+  - {x: 507, y: 4.2, z: -352}
+  - {x: 538.9, y: 4.75, z: -333.4}
+  - {x: 562.6, y: 5.54, z: -305.1}
+  - {x: 575.3, y: 6.48, z: -270.4}
+  - {x: 575.3, y: 7.5, z: -232.5}
+  - {x: 562.6, y: 8.44, z: -197.8}
+  - {x: 538.9, y: 9.23, z: -169.5}
+  - {x: 507, y: 9.79, z: -150.9}
+  - {x: 468.7, y: 10, z: -144.2}
+  - {x: 415.1, y: 13.56, z: -144.2}
+  - {x: 382.3, y: 13.95, z: -139.6}
+  - {x: 350.1, y: 13.64, z: -125.7}
+  - {x: 263.1, y: 12.25, z: -73.6}
+  - {x: 243.9, y: 12.07, z: -62.1}
+  - {x: 234.7, y: 12.77, z: -56.6}
+  - {x: 225.5, y: 13.5, z: -51.1}
+  - {x: 215.4, y: 12.81, z: -45.1}
+  - {x: 206.2, y: 12.22, z: -39.6}
+  - {x: 187, y: 12.82, z: -28}
+  - {x: 99.1, y: 17.87, z: 24.6}
+  - {x: 56.2, y: 19.62, z: 40.2}
+  - {x: 10.6, y: 19.78, z: 39.7}
+  - {x: -31.9, y: 17.36, z: 23}
+  - {x: -65.8, y: 13.19, z: -7.6}
+  - {x: -86.6, y: 8.48, z: -48.3}
+  - {x: -91.5, y: 4.32, z: -94.7}
+  - {x: -87.3, y: 2, z: -153}
+  - {x: -88.9, y: 2.01, z: -164.7}
+  - {x: -94.2, y: 2.05, z: -175.1}
+  - {x: -102.9, y: 2.11, z: -183.1}
+  - {x: -113.7, y: 2.19, z: -187.7}
+  - {x: -125.4, y: 2.29, z: -188.4}
+  - {x: -136.6, y: 2.41, z: -185}
+  - {x: -146.1, y: 2.55, z: -178.1}
+  - {x: -152.6, y: 2.71, z: -168.3}
+  - {x: -155.5, y: 2.89, z: -155.9}
+  - {x: -165.2, y: 5.66, z: -20.6}
+  - {x: -174.9, y: 8.61, z: 114.7}
+  - {x: -184.6, y: 10, z: 251}
+  - {x: -195.4, y: 10.08, z: 291.5}
+  - {x: -219.6, y: 10.29, z: 325.5}
+  - {x: -255.2, y: 10.63, z: 349.3}
+  - {x: -296, y: 11.05, z: 358.6}
+  - {x: -337.4, y: 11.55, z: 353}
+  - {x: -375.8, y: 12.13, z: 331.9}
+  - {x: -386.9, y: 12.36, z: 319.5}
+  - {x: -394, y: 12.59, z: 304.5}
+  - {x: -396.6, y: 12.84, z: 287.1}
+  - {x: -397.6, y: 13.67, z: 228.6}
+  - {x: -400.5, y: 13.9, z: 212.2}
+  - {x: -407.9, y: 14.12, z: 197.3}
+  - {x: -419.9, y: 14.35, z: 184.5}
+  - {x: -465.3, y: 15.04, z: 147.6}
+  - {x: -476.4, y: 15.22, z: 135.2}
+  - {x: -483.6, y: 15.37, z: 120.2}
+  - {x: -486.2, y: 15.53, z: 102.8}
+  - {x: -487.1, y: 15.89, z: 44.3}
+  - {x: -490, y: 15.95, z: 27.9}
+  - {x: -497.4, y: 15.99, z: 13}
+  - {x: -509.5, y: 16, z: 0.1}
+  - {x: -552.5, y: 15.88, z: -34.8}
+  - {x: -567.6, y: 15.77, z: -52.6}
+  - {x: -575.8, y: 15.61, z: -74.5}
+  - {x: -576.1, y: 15.43, z: -97.9}
+  - {x: -568.5, y: 15.21, z: -120}
+  - {x: -553.9, y: 14.97, z: -138.3}
+  - {x: -532.1, y: 14.68, z: -151.2}
+  - {x: -428.2, y: 13.16, z: -191}
+  - {x: -324.3, y: 11.44, z: -230.7}
+  - {x: -219.5, y: 9.81, z: -270.7}
+  - {x: -115.5, y: 8.57, z: -310.4}
+  - {x: -9.8, y: 8.01, z: -350.9}
+  - {x: 31.8, y: 7.06, z: -358.2}
+  - {x: 104, y: 2.36, z: -358.4}
+  - {x: 127.4, y: 1.98, z: -358.4}
+  - {x: 140, y: 1.19, z: -358.4}
+  - {x: 151.7, y: 0.29, z: -358.5}
+  - {x: 163.4, y: 0.63, z: -358.5}
+  - {x: 176.1, y: 0.94, z: -358.5}
+  - {x: 199.5, y: 0.31, z: -358.6}
   closedLoop: 1
   roadHalfWidth: 6
   shoulderWidth: 2.5
@@ -2147,47 +2280,47 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalScale.x
-      value: 1.1131052
-      objectReference: {fileID: 0}
-    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
-      propertyPath: m_LocalScale.y
-      value: 1.1131052
-      objectReference: {fileID: 0}
-    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
-      propertyPath: m_LocalScale.z
-      value: 1.1131052
-      objectReference: {fileID: 0}
-    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 0.792
-      objectReference: {fileID: 0}
-    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: -0.019061327
-      objectReference: {fileID: 0}
-    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: -2.2774947
-      objectReference: {fileID: 0}
-    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
-      propertyPath: m_LocalRotation.w
       value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 226.3
+      objectReference: {fileID: 0}
+    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 18.022171
+      objectReference: {fileID: 0}
+    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -360.47
+      objectReference: {fileID: 0}
+    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalRotation.x
-      value: -0
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalRotation.y
-      value: -0
+      value: 0.7071068
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalRotation.z
-      value: -0
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
+      value: -2.505
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalEulerAnglesHint.y
@@ -2199,7 +2332,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 463472, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_ConstrainProportionsScale
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 466182, guid: 7dc923b4c4812f147ba42a507e5507bd, type: 3}
       propertyPath: m_LocalPosition.x
@@ -3233,3 +3366,4 @@ SceneRoots:
   - {fileID: 1888772104}
   - {fileID: 1137009854}
   - {fileID: 1849227870}
+  - {fileID: 344609510}
