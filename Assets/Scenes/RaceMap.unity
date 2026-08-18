@@ -365,6 +365,7 @@ MonoBehaviour:
   offTrackMargin: 1.5
   respawnKey: 34
   respawnSetback: 25
+  restartKey: 98
   showHud: 1
   hudToggleKey: 97
 --- !u!4 &344609510
@@ -1020,6 +1021,8 @@ GameObject:
   - component: {fileID: 1137009850}
   - component: {fileID: 1137009849}
   - component: {fileID: 1137009855}
+  - component: {fileID: 1137009857}
+  - component: {fileID: 1137009856}
   m_Layer: 0
   m_Name: Bike
   m_TagString: Untagged
@@ -1080,6 +1083,7 @@ MonoBehaviour:
   parkingBrakeTorque: 1500
   parkingSpeedThreshold: 0.8
   engineBrakeTorque: 120
+  dragCoefficient: 0.0008
   maxSteerAngle: 22
   maxCorneringLean: 45
   steerSmoothing: 8
@@ -1176,8 +1180,130 @@ MonoBehaviour:
   maxYawAcceleration: 12
   minSpeed: 2
   leanClamp: 70
+  maxTargetYawRate: 1.2
   lateralGrip: 0
   driftLateralGripScale: 0.35
+--- !u!114 &1137009856
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1137009848}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3a84e7c0718d3df428a006c3ecbdf3ef, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TractionBikeAudio
+  engineSource: {fileID: 1137009857}
+  windSource: {fileID: 0}
+  gearCount: 4
+  gearStartRpm: 0.25
+  rpmSmoothing: 5
+  minPitch: 0.85
+  maxPitch: 1.85
+  idleVolume: 0.25
+  maxVolume: 0.9
+  engineFadeSpeed: 3
+  windStartSpeed: 8
+  windMaxVolume: 0.5
+--- !u!82 &1137009857
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1137009848}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 8300000, guid: ad9df3979290eb844a4c1efbd8c91d45, type: 3}
+  m_PlayOnAwake: 1
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 1
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1
+  MaxDistance: 500
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
 --- !u!1 &1183902177
 GameObject:
   m_ObjectHideFlags: 0
