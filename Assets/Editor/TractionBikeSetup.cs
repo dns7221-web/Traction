@@ -364,6 +364,42 @@ public static class TractionBikeSetup
         return restored;
     }
 
+    // 추가 생성: 서스펜션 스프링·댐퍼(차체 질량 1kg당).
+    //
+    // 예전 값(90 / 9)은 정지 상태에서 이미 트래블이 약 14%만 남아 1.5g만 넘어도 바닥을 쳤다.
+    // TractionPhysicsProbe 측정 15회가 전부 최소 트래블 0%였고, 그 충격 때문에 하중이 3~6g로 튀고
+    // 요철 105 km/h에서 넘어졌다.
+    // 목표: 2.5g까지 바닥을 치지 않는다. 바퀴 하나의 정적 하중 W = m·g/2, 트래블 D, 중간 지점(0.5)이
+    // 기준이면 바닥까지 남은 힘은 k·D/2이므로 k ≥ 5W/D ≈ 150·m. 여유를 둬 170으로 잡았다
+    // (정지 시 트래블 약 33% 남음). 댐퍼는 임계감쇠 2√(k·m/2)의 약 60%.
+    // 트래블 길이는 바꾸지 않았다 — 바꾸면 바퀴 위치가 내려가 차체 외형과 어긋난다.
+    public const float SpringPerKg = 170f;
+    public const float DamperPerKg = 11f;
+
+    // 추가 생성: 이미 씬에 있는 바이크의 스프링·댐퍼만 위 상수로 다시 맞춘다.
+    // 바이크 셋업을 처음부터 다시 돌리면 리그·좌석까지 새로 만들어지므로 따로 둔다.
+    [MenuItem("Tools/Traction/Retune Suspension")]
+    public static void RetuneSuspension()
+    {
+        foreach (TractionBikeController bike in Object.FindObjectsByType<TractionBikeController>(FindObjectsSortMode.None))
+        {
+            Rigidbody body = bike.GetComponent<Rigidbody>();
+            if (body == null) continue;
+
+            foreach (WheelCollider wheel in new[] { bike.FrontWheel, bike.RearWheel })
+            {
+                if (wheel == null) continue;
+                Undo.RecordObject(wheel, "Retune Suspension");
+                JointSpring spring = wheel.suspensionSpring;
+                spring.spring = body.mass * SpringPerKg;
+                spring.damper = body.mass * DamperPerKg;
+                wheel.suspensionSpring = spring;
+                EditorUtility.SetDirty(wheel);
+            }
+            Debug.Log($"[Traction] '{bike.name}' 서스펜션 재조정 — 스프링 {body.mass * SpringPerKg:0} N/m, 댐퍼 {body.mass * DamperPerKg:0} N·s/m.");
+        }
+    }
+
     // Moves a WheelCollider onto the wheel the part describes. Suspension travel goes with it: it is
     // expressed as a fraction of the wheel, so a collider resized without it keeps a travel meant
     // for whatever size it used to be.
@@ -442,8 +478,9 @@ public static class TractionBikeSetup
         JointSpring spring = wheel.suspensionSpring;
         // Sized so the spring holds roughly half the bike's weight at the target compression point.
         // Guessing this number is what produces a bike that either sits on its bump stops or floats.
-        spring.spring = bodyMass * 90f;
-        spring.damper = bodyMass * 9f;
+        // 수정: 90 → SpringPerKg, 9 → DamperPerKg. 값을 정한 근거는 상수 쪽 주석에 있다.
+        spring.spring = bodyMass * SpringPerKg;
+        spring.damper = bodyMass * DamperPerKg;
         // Rest at mid-travel, so the suspension can both compress over bumps and extend into dips.
         spring.targetPosition = 0.5f;
         wheel.suspensionSpring = spring;
