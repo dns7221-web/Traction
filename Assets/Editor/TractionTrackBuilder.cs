@@ -62,8 +62,14 @@ public static class TractionTrackBuilder
         // 1) 구릉. 기존 높이를 읽지 않고 새로 덮어쓴다 — 산맥은 아래에서 Max()로 다시 얹히므로 잃는 게 없다.
         float[,] heights = BuildHills(res, size.y);
 
+        // 추가 생성: 1-1) 언덕 피처. 노면보다 먼저 지형에 얹어야 아래 2)에서 노면이 언덕을 "따라" 오른다.
+        // 노면만 25m 올리면 블렌드 폭(14m) 안에서 원래 지형으로 떨어지느라 양옆이 60도 넘는 둑이 된다.
+        float[] cumulative = MeasureCumulative(centerline);
+        AddHillFeatures(heights, res, origin, size, centerline, cumulative, track);
+
         // 2) 노면 높이. 구릉을 따라가되 이동평균으로 잔 요철을 지우고, 컨트롤 포인트의 Y를 오프셋으로 더한다.
-        float[] centerlineHeights = BuildCenterlineHeights(centerline, heights, res, origin, size, track.SampleSpacing);
+        // 수정: 이동평균 뒤에 피처 높이(크레스트·골·점프·요철)를 더한다. 평균 전에 더하면 30m 창이 짧은 형상을 지운다.
+        float[] centerlineHeights = BuildCenterlineHeights(centerline, heights, res, origin, size, track.SampleSpacing, cumulative, track);
 
         // 3) 카빙. 거리장을 한 번 만들어 높이에 쓰고, 페인터가 나중에 같은 규칙으로 다시 만든다.
         TractionTrackField field = track.BuildField(terrain, res, centerline, centerlineHeights);
@@ -77,7 +83,100 @@ public static class TractionTrackBuilder
         // 5) 스플랫. 페인터가 씬에서 같은 TractionTrackPath를 찾아 아스팔트/갓길을 얹는다.
         TractionTerrainPainter.PaintTerrain();
 
+        // 추가 생성: 6) 울타리. 밑동을 지형 높이에 붙이므로 지형이 바뀌면 반드시 다시 만들어야 한다.
+        // 따로 누르게 두면 언덕을 올린 뒤 울타리가 땅속에 묻히거나 공중에 뜬다.
+        TractionTrackBarrier.BuildBarriers();
+
         ReportTrack(track, centerline, centerlineHeights, origin, size);
+    }
+
+    // 추가 생성: 중심선 샘플마다 스타트 라인부터의 누적 거리(m). TractionRaceDirector와 같은 방식으로 재야
+    // 피처의 "시작 거리"가 측정 도구에서 같은 지점을 가리킨다.
+    private static float[] MeasureCumulative(List<Vector3> centerline)
+    {
+        float[] cumulative = new float[centerline.Count];
+        for (int i = 1; i < centerline.Count; i++)
+        {
+            cumulative[i] = cumulative[i - 1] + Vector3.Distance(centerline[i - 1], centerline[i]);
+        }
+        return cumulative;
+    }
+
+    // 추가 생성: 언덕 피처마다 가우시안 둔덕을 지형에 더한다. 중심은 피처 구간 한가운데의 중심선 위치,
+    // 폭(σ)은 구간 길이의 1/6 — 구간 양 끝(±3σ)에서 높이가 1% 아래로 떨어져 자연스럽게 평지로 이어진다.
+    // 최대 경사는 0.61·H/σ라서 25m / 480m 구간이면 약 11도, 바이크가 탄력으로 오를 수 있는 범위다.
+    private static void AddHillFeatures(float[,] heights, int resolution, Vector3 origin, Vector3 size,
+                                        List<Vector3> centerline, float[] cumulative, TractionTrackPath track)
+    {
+        if (size.y <= 0f) return;
+
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            if (f.kind != TractionFeatureKind.Hill || f.length <= 0f) continue;
+
+            float mid = f.startDistance + f.length * 0.5f;
+            int centerIndex = System.Array.BinarySearch(cumulative, mid);
+            if (centerIndex < 0) centerIndex = Mathf.Min(~centerIndex, cumulative.Length - 1);
+            Vector3 center = centerline[centerIndex];
+
+            float sigma = f.length / 6f;
+            float reach = sigma * 3f;
+            float height01 = f.height / size.y;
+            float stepX = size.x / (resolution - 1);
+            float stepZ = size.z / (resolution - 1);
+
+            int xMin = Mathf.Max(0, Mathf.FloorToInt((center.x - reach - origin.x) / stepX));
+            int xMax = Mathf.Min(resolution - 1, Mathf.CeilToInt((center.x + reach - origin.x) / stepX));
+            int zMin = Mathf.Max(0, Mathf.FloorToInt((center.z - reach - origin.z) / stepZ));
+            int zMax = Mathf.Min(resolution - 1, Mathf.CeilToInt((center.z + reach - origin.z) / stepZ));
+
+            for (int z = zMin; z <= zMax; z++)
+            {
+                float dz = origin.z + z * stepZ - center.z;
+                for (int x = xMin; x <= xMax; x++)
+                {
+                    float dx = origin.x + x * stepX - center.x;
+                    float sqr = dx * dx + dz * dz;
+                    heights[z, x] += height01 * Mathf.Exp(-sqr / (2f * sigma * sigma));
+                }
+            }
+        }
+    }
+
+    // 추가 생성: 기본 물리 시연 배치. 위치는 현재 트랙(3475m)의 직선 구간을 분석해서 골랐다.
+    // 각 피처가 한 가지 현상만 보여주도록 서로 다른 직선에 하나씩 놓는다.
+    private static readonly TractionTrackFeature[] DemoFeatures =
+    {
+        // 스타트 직선(0~256m). r=80m → 101 km/h 이상이면 이륙 — 전개로 달릴 때만 뜬다.
+        new TractionTrackFeature(TractionFeatureKind.Crest, 120f, 63f, 2.5f),
+        // 점프 직선(690~989m). 앞에 90m 가속 구간을 남겼다.
+        new TractionTrackFeature(TractionFeatureKind.Tabletop, 780f, 60f, 2.5f),
+        // 헤어핀 탈출 직선(1445~1858m). 헤어핀에서 빠져나와 속도를 올릴 115m를 둔다.
+        new TractionTrackFeature(TractionFeatureKind.Whoops, 1560f, 160f, 0.35f),
+        // 마지막 직선(2686~3231m). 오르막 감속 → 정상 → 내리막 가속.
+        new TractionTrackFeature(TractionFeatureKind.Hill, 2690f, 480f, 25f),
+        // 언덕을 내려온 직후의 골. 내리막에서 붙은 속도가 하중으로 바뀌는 컴프레션.
+        new TractionTrackFeature(TractionFeatureKind.Dip, 3175f, 55f, 2f),
+    };
+
+    // 추가 생성: 컨트롤 포인트 Y를 0으로 비우고 기본 피처 배치를 채운다. 그다음 Build Track을 누르면 된다.
+    // 예전 크레스트/컴프레션은 컨트롤 포인트 Y에 들어 있었는데, 피처와 겹치면 두 형상이 더해져
+    // 예측값이 틀어진다. 그래서 비운다.
+    [MenuItem("Tools/Traction/Apply Demo Features")]
+    public static void ApplyDemoFeatures()
+    {
+        TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
+        if (track == null)
+        {
+            Debug.LogError("[Traction] 씬에 TractionTrackPath가 없다.");
+            return;
+        }
+
+        Undo.RegisterCompleteObjectUndo(track, "Apply Demo Features");
+        track.ClearControlPointHeights();
+        track.SetFeatures(DemoFeatures);
+        EditorUtility.SetDirty(track);
+        Debug.Log($"[Traction] 물리 시연 피처 {DemoFeatures.Length}개 적용 — 이어서 Tools > Traction > Build Track을 실행할 것.");
     }
 
     // 저주파 fbm 하나로만 만든다. 옥타브를 더 쌓으면 노면 밖 지형이 자갈밭처럼 잘게 일어나고,
@@ -102,7 +201,9 @@ public static class TractionTrackBuilder
     }
 
     // 중심선 각 샘플의 노면 목표 높이(월드 Y)를 만든다.
-    private static float[] BuildCenterlineHeights(List<Vector3> centerline, float[,] hills, int resolution, Vector3 origin, Vector3 size, float spacing)
+    // 수정: 피처 높이를 더하려고 누적 거리(cumulative)와 트랙을 받는다.
+    private static float[] BuildCenterlineHeights(List<Vector3> centerline, float[,] hills, int resolution, Vector3 origin, Vector3 size, float spacing,
+                                                  float[] cumulative, TractionTrackPath track)
     {
         int count = centerline.Count;
         float[] raw = new float[count];
@@ -127,7 +228,8 @@ public static class TractionTrackBuilder
                 samples++;
             }
             // 컨트롤 포인트의 Y는 스무딩 대상이 아니다 — 의도적으로 넣은 크레스트를 평균이 깎으면 안 된다.
-            smoothed[i] = sum / samples + centerline[i].y;
+            // 수정: 피처 높이도 평균 바깥에서 더한다. 같은 이유로 — 8m 요철이 30m 창에 들어가면 사라진다.
+            smoothed[i] = sum / samples + centerline[i].y + track.FeatureHeightAt(cumulative[i]);
         }
 
         return smoothed;
@@ -205,6 +307,12 @@ public static class TractionTrackBuilder
         Debug.Log($"[Traction] 트랙 생성 완료 — 길이 {length:0} m, 최소 코너 반경 {minRadius:0.0} m " +
                   $"(위치 {centerline[minIndex].x:0}, {centerline[minIndex].z:0}), 노면 고저차 {minHeight:0.0}~{maxHeight:0.0} m. " +
                   $"시작점 높이 {centerlineHeights[0]:0.0} m — 스폰 위치를 이 높이에 맞출 것.");
+
+        // 추가 생성: 피처마다 물리 예측값. TractionPhysicsProbe가 같은 값을 측정 결과 옆에 다시 찍는다.
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            Debug.Log($"[Traction] 피처 {f.kind} {f.startDistance:0}~{f.EndDistance:0} m — {TractionTrackProfile.Describe(f)}");
+        }
 
         // 산맥은 중심에서 MountainStartRatio 지점부터 Max()로 얹히므로, 트랙이 거기까지 나가면 그냥 묻힌다.
         // 화면에서는 "왜 트랙이 끊겼지"로 보이고 원인은 안 보이는 종류의 문제라 미리 잡는다.

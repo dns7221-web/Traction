@@ -67,6 +67,31 @@ public class TractionRaceDirector : MonoBehaviour
     public float BestLapTime => bestLapTime;
     public float ProgressRatio => totalLength > 0f && nearestIndex >= 0 ? cumulative[nearestIndex] / totalLength : 0f;
     public float DistanceFromCenter { get; private set; }
+    // 추가 생성: 자동 측정(TractionPhysicsProbe)이 쓰는 트랙 좌표. 피처가 "중심선 몇 m"로 정의되므로 같은 좌표로 읽는다.
+    public float TotalLength => totalLength;
+    public float DistanceAlongTrack => nearestIndex >= 0 && cumulative != null ? cumulative[nearestIndex] : 0f;
+
+    // 추가 생성: 중심선 거리 distance의 지점. 측정 도구가 앞쪽 목표점을 잡아 조향할 때 쓴다.
+    public Vector3 PointAtDistance(float distance)
+    {
+        return centerline[IndexAtDistance(distance)];
+    }
+
+    // 추가 생성: 중심선 거리 distance 지점에 트랙 방향으로 세운다.
+    public void PlaceAtDistance(float distance)
+    {
+        if (centerline == null || centerline.Count < 2) return;
+        PlaceAt(IndexAtDistance(distance));
+    }
+
+    // 누적 거리 배열에서 이분 탐색. 폐루프라 음수나 한 바퀴 넘는 값은 감아서 쓴다.
+    private int IndexAtDistance(float distance)
+    {
+        float d = Mathf.Repeat(distance, Mathf.Max(0.01f, totalLength));
+        int index = System.Array.BinarySearch(cumulative, d);
+        if (index < 0) index = Mathf.Min(~index, centerline.Count - 1);
+        return index;
+    }
     public bool IsOffTrack { get; private set; }
 
     private void Awake()

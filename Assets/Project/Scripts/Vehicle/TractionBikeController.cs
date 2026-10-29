@@ -144,6 +144,11 @@ public class TractionBikeController : MonoBehaviour
     // 추가 생성: 노면 그립 배율. TractionSurfaceGrip이 매 물리 스텝 덮어쓴다. 기본값 1은 "제한 없음"이라
     // 그립 컴포넌트가 없는 바이크는 예전과 똑같이 동작한다.
     public float SurfaceGripScale { get; set; } = 1f;
+    // 추가 생성: 자동 측정(TractionPhysicsProbe)용 외부 입력. 켜져 있으면 키보드 대신 이 값으로 달린다.
+    // 사람이 몰면 진입 속도가 매번 달라 측정끼리 비교가 안 되므로, 같은 조건을 반복하려고 둔다.
+    public bool AutopilotActive { get; set; }
+    public float AutopilotThrottle { get; set; }
+    public float AutopilotSteer { get; set; }
     // 추가 생성: 그립 컴포넌트가 휠을 따로 연결받지 않고 컨트롤러에서 가져가도록 노출한다.
     public WheelCollider FrontWheel => frontWheel;
     public WheelCollider RearWheel => rearWheel;
@@ -191,6 +196,13 @@ public class TractionBikeController : MonoBehaviour
 
     private void Update()
     {
+        // 추가 생성: 자동 측정 중에는 키보드 대신 측정 도구의 조향을 쓴다.
+        if (AutopilotActive)
+        {
+            steerInput = Mathf.Clamp(AutopilotSteer, -1f, 1f);
+            return;
+        }
+
         Keyboard kb = Keyboard.current;
         if (kb == null || !InputEnabled)
         {
@@ -275,6 +287,9 @@ public class TractionBikeController : MonoBehaviour
             if (kb.sKey.isPressed) throttle -= 1f;
             if (kb.spaceKey.isPressed) brake = 1f;
         }
+
+        // 추가 생성: 자동 측정 중에는 측정 도구의 스로틀을 쓴다.
+        if (AutopilotActive) throttle = Mathf.Clamp(AutopilotThrottle, -1f, 1f);
 
         throttleInput = throttle;
 

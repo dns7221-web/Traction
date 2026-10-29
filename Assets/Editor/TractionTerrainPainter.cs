@@ -70,7 +70,10 @@ public static class TractionTerrainPainter
         float maxHeight = data.size.y;
 
         // 추가 생성: 구릉 높이를 기준으로 자갈/바위가 시작하는 높이를 잡는다.
-        float hillTop = maxHeight > 0f ? TractionTrackBuilder.HillAmplitude / maxHeight : 0.05f;
+        // 수정: 언덕 피처 높이만큼 기준을 올린다. 안 올리면 언덕 꼭대기가 산기슭처럼 자갈로 칠해진다.
+        TractionTrackPath hillTrack = Object.FindFirstObjectByType<TractionTrackPath>();
+        float playZoneTop = TractionTrackBuilder.HillAmplitude + (hillTrack != null ? hillTrack.MaxHillHeight : 0f);
+        float hillTop = maxHeight > 0f ? playZoneTop / maxHeight : 0.05f;
         float gravelHeightStart = hillTop * GravelHeightStartScale;
         float gravelHeightFull = hillTop * GravelHeightFullScale;
         float rockHeightStart = hillTop * RockHeightStartScale;

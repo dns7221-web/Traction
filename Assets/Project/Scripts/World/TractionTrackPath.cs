@@ -68,6 +68,11 @@ public class TractionTrackPath : MonoBehaviour
     [Tooltip("갓길 바깥에서 원래 지형으로 되돌아가는 구간. 짧으면 트랙이 절벽 위에 얹힌 것처럼 보인다.")]
     [SerializeField, Min(1f)] private float blendWidth = 14f;
 
+    // 추가 생성: 물리 시연 구간(크레스트·골·점프·요철·언덕). Build Track이 노면 높이에 더한다.
+    [Header("물리 시연 구간")]
+    [Tooltip("중심선 거리(m)로 지정한다. Tools > Traction > Apply Demo Features가 기본 배치를 채운다.")]
+    [SerializeField] private List<TractionTrackFeature> features = new List<TractionTrackFeature>();
+
     [Header("샘플링")]
     [Tooltip("중심선을 몇 m 간격으로 찍을지. 하이트맵 픽셀 간격(2km/2048 ≈ 0.98m)보다 촘촘해야 거리 계산이 매끄럽다.")]
     [SerializeField, Range(0.25f, 4f)] private float sampleSpacing = 0.8f;
@@ -83,6 +88,50 @@ public class TractionTrackPath : MonoBehaviour
     // 거리장이 거기까지 안 닿아서 자갈이 칠해지지 않는다 — 물리만 자갈이고 화면은 풀이 된다.
     public float RunoffWidth => Mathf.Min(runoffWidth, blendWidth);
     public float RunoffEdge => roadHalfWidth + shoulderWidth + RunoffWidth;
+
+    // 추가 생성: 피처 목록과, 중심선 거리 distance에서 노면에 더할 높이(Hill 제외 — Hill은 지형 자체를 올린다).
+    public IReadOnlyList<TractionTrackFeature> Features => features;
+
+    public void SetFeatures(IEnumerable<TractionTrackFeature> newFeatures)
+    {
+        features.Clear();
+        features.AddRange(newFeatures);
+    }
+
+    public float FeatureHeightAt(float distance)
+    {
+        float sum = 0f;
+        foreach (TractionTrackFeature f in features)
+        {
+            sum += TractionTrackProfile.HeightAt(f, distance - f.startDistance);
+        }
+        return sum;
+    }
+
+    // 지형 페인터가 자갈·바위가 시작되는 높이를 잡을 때 쓴다. 언덕이 그만큼 높아졌는데 기준을 그대로 두면
+    // 언덕 꼭대기가 산기슭처럼 자갈로 칠해진다.
+    public float MaxHillHeight
+    {
+        get
+        {
+            float max = 0f;
+            foreach (TractionTrackFeature f in features)
+            {
+                if (f.kind == TractionFeatureKind.Hill) max = Mathf.Max(max, f.height);
+            }
+            return max;
+        }
+    }
+
+    // 컨트롤 포인트 Y(구릉 위 오프셋)를 전부 0으로. 예전 크레스트/컴프레션을 피처로 옮길 때 쓴다.
+    public void ClearControlPointHeights()
+    {
+        for (int i = 0; i < controlPoints.Count; i++)
+        {
+            Vector3 p = controlPoints[i];
+            controlPoints[i] = new Vector3(p.x, 0f, p.z);
+        }
+    }
 
     // 지형을 건드리는 최대 반경. 카빙과 페인팅이 도장을 찍을 범위가 곧 이 값이다.
     public float InfluenceRadius => roadHalfWidth + shoulderWidth + blendWidth;
