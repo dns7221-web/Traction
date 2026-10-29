@@ -68,6 +68,14 @@ public class TractionRideController : MonoBehaviour
 
     public bool IsRiding => currentBike != null;
 
+    // 추가 생성: 게임 시작 시 레이스 디렉터가 스타트 라인의 바이크에 바로 태울 때 쓴다.
+    // F키 탑승과 같은 Mount()를 거치므로 카메라·애니메이터·입력 전환이 똑같이 일어난다.
+    public void MountBike(TractionBikeController bike)
+    {
+        if (bike == null || IsRiding) return;
+        Mount(bike);
+    }
+
     private void Awake()
     {
         if (movement == null) movement = GetComponent<SimpleCharacterMovement>();

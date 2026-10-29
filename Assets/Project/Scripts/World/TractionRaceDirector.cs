@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -40,6 +41,13 @@ public class TractionRaceDirector : MonoBehaviour
     // 역할이 다르다 — T는 실수 한 번을 물리는 것이고, 이쪽은 레이스 자체를 다시 시작하는 것이다.
     [Tooltip("스타트 라인으로 복귀하는 키. 랩 카운터와 현재 랩 타임은 초기화되지만 베스트 랩은 남는다.")]
     [SerializeField] private Key restartKey = Key.F5;
+
+    // 추가 생성: 게임 시작 시 동작.
+    [Header("시작")]
+    [Tooltip("Play를 누르면 바이크를 스타트 라인에 세운다. 트랙을 바꿔도 바이크를 손으로 옮길 필요가 없다.")]
+    [SerializeField] private bool placeAtStartOnPlay = true;
+    [Tooltip("스타트 라인에 세운 바이크에 플레이어를 바로 태운다.")]
+    [SerializeField] private bool mountPlayerOnPlay = true;
 
     [Header("표시")]
     [SerializeField] private bool showHud = true;
@@ -101,9 +109,23 @@ public class TractionRaceDirector : MonoBehaviour
         BuildCenterline();
     }
 
-    private void Start()
+    // 수정: 코루틴으로 바꿨다. 시작 시 스타트 라인 배치와 자동 탑승을 하기 위해서다.
+    private IEnumerator Start()
     {
         lapStartTime = Time.time;
+
+        // 추가 생성: 트랙을 갈아엎어도 바이크를 손으로 옮길 필요가 없도록 시작 시 스타트 라인에 세운다.
+        if (!placeAtStartOnPlay) yield break;
+        RestartFromStart();
+
+        // 한 프레임 기다린다. TractionRideController.Start가 플레이어를 "걷는 상태"로 초기화하는데,
+        // Start끼리는 실행 순서가 정해져 있지 않아서 같은 프레임에 태우면 바로 다시 내려질 수 있다.
+        yield return null;
+        if (!mountPlayerOnPlay || target == null) yield break;
+
+        TractionRideController rider = FindFirstObjectByType<TractionRideController>();
+        TractionBikeController bike = target.GetComponent<TractionBikeController>();
+        if (rider != null && bike != null) rider.MountBike(bike);
     }
 
     // 중심선을 한 번만 뽑아서 캐시한다. SampleCenterline()은 3.9km / 0.8m 간격이면 약 5000개를
