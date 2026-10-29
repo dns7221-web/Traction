@@ -118,7 +118,11 @@ public class TractionSlipEffects : MonoBehaviour
                 trail.Clear();
                 trail.gameObject.SetActive(false);
             },
-            trail => Destroy(trail.gameObject),
+            // 수정: 이미 파괴된 트레일이면 건너뛴다. 유니티의 == null은 파괴된 오브젝트도 null로 본다.
+            trail =>
+            {
+                if (trail != null) Destroy(trail.gameObject);
+            },
             collectionCheck: false,
             defaultCapacity: 8,
             maxSize: 32);
@@ -131,9 +135,12 @@ public class TractionSlipEffects : MonoBehaviour
         if (rear != null) EndSkid(rear);
     }
 
+    // 수정: 풀을 Dispose하지 않는다. 플레이를 끄면 씬의 오브젝트가 정해지지 않은 순서로 파괴되는데,
+    // effectsRoot(바이크 밖의 별도 루트)가 바이크보다 먼저 파괴되면 풀 안의 트레일도 이미 사라진 상태다.
+    // 그때 Dispose가 트레일마다 Destroy를 부르면서 파괴된 오브젝트에 접근해 MissingReferenceException이 났다.
+    // 트레일은 전부 effectsRoot의 자식이므로 루트 하나만 파괴하면 풀에 있던 것과 그리던 것이 같이 정리된다.
     private void OnDestroy()
     {
-        trailPool?.Dispose();
         if (effectsRoot != null) Destroy(effectsRoot.gameObject);
         if (ownedSkidMaterial != null) Destroy(ownedSkidMaterial);
         if (ownedParticleMaterial != null) Destroy(ownedParticleMaterial);
