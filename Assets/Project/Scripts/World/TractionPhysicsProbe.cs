@@ -52,7 +52,8 @@ public class TractionPhysicsProbe : MonoBehaviour
         // 바이크의 SnapToGround와 레이스 디렉터의 첫 위치 계산이 끝나길 기다린다.
         yield return new WaitForSeconds(1f);
 
-        csv.AppendLine("feature,start_m,entry_kmh,prediction,airtime_s,longest_air_s,liftoff_kmh,air_distance_m,max_load_g,min_travel,climb_m,speed_top_kmh,exit_kmh,fell");
+        // 수정: mid_load_g 열 추가 — 피처 한가운데 구간의 평균 하중(아래 RunTrial 주석 참고).
+        csv.AppendLine("feature,start_m,entry_kmh,prediction,airtime_s,longest_air_s,liftoff_kmh,air_distance_m,max_load_g,mid_load_g,min_travel,climb_m,speed_top_kmh,exit_kmh,fell");
         bike.AutopilotActive = true;
 
         foreach (TractionTrackFeature f in track.Features)
@@ -67,10 +68,7 @@ public class TractionPhysicsProbe : MonoBehaviour
         bike.AutopilotThrottle = 0f;
         bike.AutopilotSteer = 0f;
 
-        string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "PhysicsProbe.csv"));
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
-        File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true)); // BOM: 엑셀에서 한글이 안 깨지게
-        Debug.Log($"[Probe] 측정 완료 — {path}");
+        Debug.Log($"[Probe] 측정 완료 — {SaveCsv()}");
         director.RestartFromStart();
     }
 
@@ -92,6 +90,11 @@ public class TractionPhysicsProbe : MonoBehaviour
         float entryKmh = -1f, liftoffKmh = -1f, exitKmh = 0f;
         float airtime = 0f, longestAir = 0f, airDistance = 0f, airStart = 0f;
         float maxLoad = 0f, minTravel = 1f;
+        // 추가 생성: 피처 한가운데(35~65%) 구간의 평균 하중. 최대값은 댐퍼가 순간적으로 내는 충격까지 잡아서
+        // 3~9g로 튀었다 — 골 79 km/h처럼 트래블이 12% 남아 바닥을 안 쳤는데도 4g가 나온 게 그 증거다.
+        // 원심력 예측(골 1 + v²/gr, 크레스트 1 − v²/gr)과 비교할 값은 순간값이 아니라 이 평균이다.
+        float midLoadSum = 0f;
+        int midLoadCount = 0;
         float entryY = float.NaN, topY = float.NegativeInfinity, speedAtTop = 0f;
         Vector3 airStartPos = Vector3.zero;
         bool wasAirborne = false, fell = false;
@@ -127,6 +130,7 @@ public class TractionPhysicsProbe : MonoBehaviour
             if (entryKmh < 0f) { entryKmh = speed * 3.6f; entryY = body.position.y; }
             if (body.position.y > topY) { topY = body.position.y; speedAtTop = speed; }
             maxLoad = Mathf.Max(maxLoad, load);
+            if (rel >= f.length * 0.35f && rel <= f.length * 0.65f && bike.IsGrounded) { midLoadSum += load; midLoadCount++; } // 추가 생성
             if (bike.IsGrounded) minTravel = Mathf.Min(minTravel, travel);
 
             bool airborne = !bike.IsGrounded;
@@ -151,14 +155,25 @@ public class TractionPhysicsProbe : MonoBehaviour
 
         float baseline = baselineCount > 0 ? baselineSum / baselineCount : body.mass * g;
         float maxLoadG = baseline > 0f ? maxLoad / baseline : 0f;
+        float midLoadG = baseline > 0f && midLoadCount > 0 ? midLoadSum / midLoadCount / baseline : 0f; // 추가 생성
         float climb = float.IsNaN(entryY) ? 0f : topY - entryY;
         string prediction = TractionTrackProfile.Describe(f).Replace("\"", "'");
 
         csv.AppendLine($"{f.kind},{f.startDistance:0},{entryKmh:0},\"{prediction}\",{airtime:0.00},{longestAir:0.00}," +
-                       $"{liftoffKmh:0},{airDistance:0.0},{maxLoadG:0.00},{minTravel:0.00},{climb:0.0},{speedAtTop * 3.6f:0},{exitKmh:0},{fell}");
+                       $"{liftoffKmh:0},{airDistance:0.0},{maxLoadG:0.00},{midLoadG:0.00},{minTravel:0.00},{climb:0.0},{speedAtTop * 3.6f:0},{exitKmh:0},{fell}");
         Debug.Log($"[Probe] {f.kind} 진입 {entryKmh:0} km/h — 체공 {airtime:0.00}s(최장 {longestAir:0.00}s, {airDistance:0.0}m), " +
-                  $"이륙 {liftoffKmh:0} km/h, 최대하중 {maxLoadG:0.00}g, 최소 트래블 {minTravel:P0}, 상승 {climb:0.0}m, " +
+                  $"이륙 {liftoffKmh:0} km/h, 최대하중 {maxLoadG:0.00}g, 구간평균 {midLoadG:0.00}g, 최소 트래블 {minTravel:P0}, 상승 {climb:0.0}m, " +
                   $"정상 {speedAtTop * 3.6f:0} km/h, 이탈 {exitKmh:0} km/h{(fell ? ", 넘어짐" : "")} | 예측: {prediction}");
+        SaveCsv(); // 추가 생성
+    }
+
+    // 추가 생성: 회마다 CSV를 덮어쓴다. 마지막에 한 번만 쓰면 중간에 Play를 멈췄을 때 결과가 통째로 사라진다.
+    private string SaveCsv()
+    {
+        string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "PhysicsProbe.csv"));
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true)); // BOM: 엑셀에서 한글이 안 깨지게
+        return path;
     }
 
     // 중심선 lookAhead m 앞의 점을 향하도록 조향한다(pure pursuit). 피처는 전부 직선에 있어서 이 정도면 충분하다.
