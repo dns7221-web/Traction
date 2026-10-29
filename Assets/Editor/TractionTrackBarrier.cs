@@ -15,7 +15,11 @@ public static class TractionTrackBarrier
 {
     // 중심선에서 울타리까지의 거리(m). 노면 절반폭(6) + 갓길(2.5) 뒤로 여유를 둔다.
     // 벽이 갓길에 딱 붙으면 살짝 벗어나는 것만으로 즉시 벽이라, 실수가 곧바로 사고가 된다.
-    private const float DefaultOffset = 11f;
+    //
+    // 수정: 고정값 11 m 대신 TractionTrackPath.RunoffEdge(노면 + 갓길 + 자갈 런오프)에서 가져온다.
+    // 울타리가 런오프 바깥 끝에 서야 "자갈에서 그립을 잃고 감속한 뒤 벽에 닿는다"는 순서가 성립한다.
+    // 고정값으로 두면 런오프 폭을 바꿀 때마다 여기와 어긋난다. 이 값은 런오프 끝에서 벽까지의 여유다.
+    private const float OffsetBeyondRunoff = 0.5f;
     private const float BarrierHeight = 1.2f;
     // 윗변을 바깥으로 기울이는 각도. 수직 벽은 바퀴가 걸려서 바이크를 넘기고, 눕힌 벽은 스치면서
     // 미끄러진다. 두 바퀴짜리 차량에서는 이 차이가 "계속 달릴 수 있다"와 "넘어진다"를 가른다.
@@ -63,7 +67,9 @@ public static class TractionTrackBarrier
             return;
         }
 
-        Mesh mesh = BuildMesh(centerline, step, count, terrain, track.ClosedLoop);
+        // 추가 생성: 중심선에서 울타리까지의 거리. 런오프 바깥 끝 + 여유.
+        float offset = track.RunoffEdge + OffsetBeyondRunoff;
+        Mesh mesh = BuildMesh(centerline, step, count, terrain, track.ClosedLoop, offset);
         SaveMesh(mesh);
 
         GameObject go = GameObject.Find(ObjectName);
@@ -93,7 +99,7 @@ public static class TractionTrackBarrier
 
         EditorUtility.SetDirty(go);
         Debug.Log($"[Traction] 울타리 생성 완료 — 구간 {count}개, 정점 {mesh.vertexCount}개, " +
-                  $"중심선에서 {DefaultOffset} m, 높이 {BarrierHeight} m.");
+                  $"중심선에서 {offset} m, 높이 {BarrierHeight} m.");
     }
 
     [MenuItem("Tools/Traction/Clear Barriers")]
@@ -113,7 +119,7 @@ public static class TractionTrackBarrier
     // 각 구간은 아래 두 점 + 위 두 점으로 이루어진 사각형이고, 앞뒤 양면을 다 그린다 —
     // 한쪽 면만 그리면 코너 안쪽에서 벽이 통째로 사라져 보인다.
     private static Mesh BuildMesh(System.Collections.Generic.List<Vector3> centerline, int step, int count,
-                                  Terrain terrain, bool closedLoop)
+                                  Terrain terrain, bool closedLoop, float offset)
     {
         int sampleCount = centerline.Count;
         var vertices = new System.Collections.Generic.List<Vector3>(count * 8);
@@ -145,7 +151,8 @@ public static class TractionTrackBarrier
                 // 진행 방향 기준 왼쪽. Cross(up, forward)가 왼쪽을 준다.
                 Vector3 outward = Vector3.Cross(Vector3.up, tangent) * side;
 
-                Vector3 bottom = here + outward * DefaultOffset;
+                // 수정: 고정 상수 대신 트랙에서 받은 offset을 쓴다.
+                Vector3 bottom = here + outward * offset;
                 // 지형 높이를 직접 읽어 벽 밑동을 땅에 붙인다. 중심선의 Y는 컨트롤 포인트에서 온
                 // 값이라 카빙된 실제 노면과 어긋날 수 있고, 그 차이가 벽 밑에 뜬 틈으로 보인다.
                 bottom.y = terrain.SampleHeight(bottom) + terrain.transform.position.y;

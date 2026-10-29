@@ -55,8 +55,15 @@ public class TractionTrackPath : MonoBehaviour
     [Tooltip("노면 절반 폭. 이 안쪽은 완전히 평탄화되고 아스팔트가 깔린다.")]
     [SerializeField, Min(1f)] private float roadHalfWidth = 6f;
 
-    [Tooltip("노면 바깥 갓길. 높이는 노면과 같고 자갈이 깔린다 — 코스 이탈이 그립 변화로 즉시 느껴지는 구간.")]
+    // 수정: 갓길 재질을 자갈 → 다져진 흙으로 바꿨다. 자갈은 바깥 런오프로 옮겨갔다.
+    [Tooltip("노면 바깥 갓길. 높이는 노면과 같고 다져진 흙이 깔린다 — 코스 이탈이 그립 변화로 즉시 느껴지는 구간.")]
     [SerializeField, Min(0f)] private float shoulderWidth = 2.5f;
+
+    // 추가 생성: 갓길 바깥의 자갈 런오프. 실제 서킷의 그래블 트랩처럼, 코너를 넓게 나간 바이크가
+    // 여기서 그립을 잃고 감속한 뒤에야 울타리에 닿는다. 울타리는 이 바깥 끝에 선다.
+    // 카빙은 건드리지 않으므로 런오프는 블렌드 구간 안쪽(원래 지형으로 돌아가는 비탈)에 놓인다.
+    [Tooltip("갓길 바깥 자갈 런오프 폭. 울타리가 이 바깥 끝에 선다. 블렌드 폭보다 넓으면 블렌드 폭으로 잘린다.")]
+    [SerializeField, Min(0f)] private float runoffWidth = 7f;
 
     [Tooltip("갓길 바깥에서 원래 지형으로 되돌아가는 구간. 짧으면 트랙이 절벽 위에 얹힌 것처럼 보인다.")]
     [SerializeField, Min(1f)] private float blendWidth = 14f;
@@ -71,6 +78,11 @@ public class TractionTrackPath : MonoBehaviour
     public float ShoulderWidth => shoulderWidth;
     public float BlendWidth => blendWidth;
     public float SampleSpacing => sampleSpacing;
+    // 추가 생성: 런오프 폭과, 중심선에서 런오프 바깥 끝(=울타리 위치)까지의 거리.
+    // 블렌드 폭으로 자르는 이유: 런오프가 영향 반경(InfluenceRadius) 밖으로 나가면 페인터의
+    // 거리장이 거기까지 안 닿아서 자갈이 칠해지지 않는다 — 물리만 자갈이고 화면은 풀이 된다.
+    public float RunoffWidth => Mathf.Min(runoffWidth, blendWidth);
+    public float RunoffEdge => roadHalfWidth + shoulderWidth + RunoffWidth;
 
     // 지형을 건드리는 최대 반경. 카빙과 페인팅이 도장을 찍을 범위가 곧 이 값이다.
     public float InfluenceRadius => roadHalfWidth + shoulderWidth + blendWidth;

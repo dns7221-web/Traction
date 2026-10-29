@@ -126,7 +126,27 @@ public class TractionBikeController : MonoBehaviour
     // 한계(SteerLimitAtCurrentSpeed)와 밸런스의 목표 린(TractionBikeBalance.ComputeTargetLean)
     // 양쪽에 자동으로 같이 반영된다 — 어느 한쪽만 완화하면 "조향은 도는데 몸은 안 눕는다" 또는
     // 그 반대의 불일치가 난다.
-    public float MaxCorneringLean => maxCorneringLean + (driftHeld ? driftLeanBonus : 0f);
+    //
+    // 수정: 노면 그립 배율(SurfaceGripScale)을 반영한다. 타이어가 버틸 수 있는 정상 선회의 린은
+    // tan(lean) = μ로 정해진다. 기본값 45도는 tan 1.0, 즉 아스팔트 μ 1.0과 맞아떨어지므로
+    // 그립 배율을 tan에 곱하면 그 노면의 린 한계가 나온다(자갈 0.45 → 24도).
+    // 여기 한 곳에서 걸어야 조향 한계와 밸런스 목표 린이 같이 줄어든다 — 드리프트 보너스와 같은 이유.
+    public float MaxCorneringLean
+    {
+        get
+        {
+            float lean = maxCorneringLean + (driftHeld ? driftLeanBonus : 0f);
+            if (SurfaceGripScale >= 1f) return lean;
+            return Mathf.Atan(SurfaceGripScale * Mathf.Tan(lean * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
+        }
+    }
+
+    // 추가 생성: 노면 그립 배율. TractionSurfaceGrip이 매 물리 스텝 덮어쓴다. 기본값 1은 "제한 없음"이라
+    // 그립 컴포넌트가 없는 바이크는 예전과 똑같이 동작한다.
+    public float SurfaceGripScale { get; set; } = 1f;
+    // 추가 생성: 그립 컴포넌트가 휠을 따로 연결받지 않고 컨트롤러에서 가져가도록 노출한다.
+    public WheelCollider FrontWheel => frontWheel;
+    public WheelCollider RearWheel => rearWheel;
     // Surfaced for the debug overlay. Both of these decide how far the bike is asked to lean, so
     // when a small steering input demands a huge lean, these are the two numbers to read first.
     public float SteerLimit => SteerLimitAtCurrentSpeed();

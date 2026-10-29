@@ -129,6 +129,27 @@ public class TractionRaceDirector : MonoBehaviour
         if (kb[hudToggleKey].wasPressedThisFrame) showHud = !showHud;
     }
 
+    // 추가 생성: 임의 지점(바퀴 접지점 등)에서 중심선까지의 수평 거리. TractionSurfaceGrip이
+    // 바퀴마다 노면 재질을 판정할 때 쓴다.
+    //
+    // 바퀴는 차체 중심에서 1m 남짓 떨어져 있을 뿐이라, 이번 스텝의 최근접 인덱스 앞뒤 몇 m만
+    // 훑으면 된다. 같은 "트랙 어디쯤인가" 계산을 그립 쪽에서 따로 또 하지 않으려고 여기에 뒀다.
+    // 아직 최근접 지점이 없으면(첫 스텝, 리스폰 직후) 차체 기준 거리로 대신한다.
+    public float DistanceFromCenterAt(Vector3 position)
+    {
+        if (centerline == null || centerline.Count < 2 || nearestIndex < 0) return DistanceFromCenter;
+
+        int count = centerline.Count;
+        int window = Mathf.Max(4, Mathf.CeilToInt(4f / Mathf.Max(0.1f, spacing)));
+        float bestSqr = float.PositiveInfinity;
+        for (int offset = -window; offset <= window; offset++)
+        {
+            int i = ((nearestIndex + offset) % count + count) % count;
+            bestSqr = Mathf.Min(bestSqr, HorizontalSqrDistance(position, centerline[i]));
+        }
+        return Mathf.Sqrt(bestSqr);
+    }
+
     // 최근접 샘플 찾기. 직전 인덱스 주변만 훑는다.
     //
     // 전수 탐색은 5000개 × 50fps = 초당 25만 번인데, 실제로는 한 물리 스텝에 최대 0.6 m(30 m/s ×

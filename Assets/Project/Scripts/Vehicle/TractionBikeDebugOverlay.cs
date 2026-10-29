@@ -17,6 +17,7 @@ public class TractionBikeDebugOverlay : MonoBehaviour
 
     private TractionBikeController controller;
     private TractionBikeBalance balance;
+    private TractionSurfaceGrip surfaceGrip; // 추가 생성: 없으면 노면 줄을 그리지 않는다.
     private Rigidbody body;
     private GUIStyle style;
 
@@ -24,6 +25,7 @@ public class TractionBikeDebugOverlay : MonoBehaviour
     {
         controller = GetComponent<TractionBikeController>();
         balance = GetComponent<TractionBikeBalance>();
+        surfaceGrip = GetComponent<TractionSurfaceGrip>(); // 추가 생성
         body = GetComponent<Rigidbody>();
     }
 
@@ -49,7 +51,8 @@ public class TractionBikeDebugOverlay : MonoBehaviour
 
         // 추가 생성: 드리프트 게이지 줄이 늘어난 만큼 높이를 20px 더 준다 — 안 늘리면 아래 휠
         // 정보(load/slip)가 박스 밖으로 잘려 보인다.
-        GUILayout.BeginArea(new Rect(12f, 12f, 340f, 340f), GUI.skin.box);
+        // 수정: 노면 줄 2개가 늘어난 만큼 높이를 40px 더 준다(340 → 380).
+        GUILayout.BeginArea(new Rect(12f, 12f, 340f, 380f), GUI.skin.box);
         GUILayout.Label("<b>Bike physics</b>  <size=11>(F3 to hide)</size>", style);
 
         float speed = controller.ForwardSpeed;
@@ -70,6 +73,16 @@ public class TractionBikeDebugOverlay : MonoBehaviour
         string driftState = controller.DriftAssistActive ? "<color=#66ff99>HELD</color>" : "     ";
         GUILayout.Label($"drift (Shift)  {driftState}  {DriftBar(controller.DriftCharge)} {controller.DriftCharge * 100f,4:F0}%", style);
 
+        // 추가 생성: 바퀴별 노면과 그립, 그리고 그 그립이 허용하는 린 한계.
+        // 영상에서 "자갈에 들어가서 미끄러졌다"를 숫자로 증명하는 줄이다. 그립이 떨어진 바퀴는
+        // 주황색으로 칠해 한눈에 들어오게 한다.
+        if (surfaceGrip != null)
+        {
+            GUILayout.Label($"surface    F {SurfaceText(surfaceGrip.FrontSurface, surfaceGrip.FrontGrip)}" +
+                            $"   R {SurfaceText(surfaceGrip.RearSurface, surfaceGrip.RearGrip)}", style);
+            GUILayout.Label($"lean max   {controller.MaxCorneringLean,6:F1} deg  (tan = μ {surfaceGrip.LimitingGrip:F2})", style);
+        }
+
         GUILayout.Space(6f);
         DrawWheel("front", frontWheel);
         DrawWheel("rear ", rearWheel);
@@ -82,6 +95,13 @@ public class TractionBikeDebugOverlay : MonoBehaviour
         const int Slots = 10;
         int filled = Mathf.RoundToInt(Mathf.Clamp01(charge01) * Slots);
         return "[" + new string('#', filled) + new string('-', Slots - filled) + "]";
+    }
+
+    // 추가 생성: "Gravel 45%" 형식. 그립이 아스팔트보다 10% 이상 낮으면 주황색.
+    private static string SurfaceText(TractionSurfaceWeights surface, float grip)
+    {
+        string text = $"{surface.DominantName} {grip * 100f:F0}%";
+        return grip < 0.9f ? $"<color=#ffaa44>{text}</color>" : text;
     }
 
     private void DrawWheel(string label, WheelCollider wheel)

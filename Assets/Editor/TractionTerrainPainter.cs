@@ -42,8 +42,8 @@ public static class TractionTerrainPainter
 
     // 추가 생성: 노면/갓길 경계를 부드럽게 만드는 페더 폭(m).
     // 알파맵 픽셀이 약 2m라 이보다 좁게 잡으면 계단이 그대로 보인다.
-    private const float AsphaltFeather = 2f;
-    private const float ShoulderFeather = 3.5f;
+    // 수정: 페더 폭은 TractionSurface로 옮겼다. 바이크 그립(TractionSurfaceGrip)이 같은 값을 읽어야
+    // 화면의 재질 경계와 물리의 재질 경계가 일치한다.
 
     [MenuItem("Tools/Traction/Paint Terrain By Slope")]
     public static void PaintTerrain()
@@ -100,23 +100,19 @@ public static class TractionTerrainPainter
 
                 // 추가 생성: 노면과 갓길이 먼저 자기 몫을 가져가고, 남은 몫만 경사 규칙이 나눠 갖는다.
                 // 순서를 뒤집으면 언덕을 깎아 만든 노면이 "경사가 있다"는 이유로 흙이 되어버린다.
-                float asphalt = 0f;
-                float shoulderGravel = 0f;
+                //
+                // 수정: 재질 경계 계산을 TractionSurface.Evaluate로 옮겼다. 바이크 그립이 같은 함수를
+                // 읽으므로 여기서 칠한 재질과 물리가 느끼는 재질이 항상 같은 자리다.
+                // 갓길은 자갈 → 다져진 흙(Dirt)으로 바뀌었고, 자갈(Gravel)은 그 바깥 런오프로 옮겨갔다.
+                // 갓길은 노면 바깥 띠. 코스를 벗어나는 순간 그립이 바뀌는 지점이 여기다.
+                TractionSurfaceWeights surface = new TractionSurfaceWeights { Offroad = 1f };
                 if (field != null)
                 {
-                    float distance = field.Distance[field.Index(x, y)];
-                    if (!float.IsPositiveInfinity(distance))
-                    {
-                        float roadEdge = track.RoadHalfWidth;
-                        float shoulderEdge = roadEdge + track.ShoulderWidth;
-
-                        asphalt = 1f - Smooth(distance, roadEdge, roadEdge + AsphaltFeather);
-                        // 갓길은 노면 바깥 띠. 코스를 벗어나는 순간 그립이 바뀌는 지점이 여기다.
-                        shoulderGravel = (1f - asphalt) * (1f - Smooth(distance, shoulderEdge, shoulderEdge + ShoulderFeather));
-                    }
+                    surface = TractionSurface.Evaluate(track, field.Distance[field.Index(x, y)]);
                 }
 
-                float budget = Mathf.Clamp01(1f - asphalt - shoulderGravel);
+                // 트랙 재질이 가져가고 남은 몫(원래 지형)만 아래 경사 규칙이 나눠 갖는다.
+                float budget = Mathf.Clamp01(surface.Offroad);
 
                 // Rock wins wherever it applies, so compute it first and give the softer layers
                 // whatever weight is left. Otherwise cliffs come out muddy.
@@ -132,10 +128,11 @@ public static class TractionTerrainPainter
                 float grass = remaining - dirt;
 
                 weights[y, x, Grass] = grass;
-                weights[y, x, Dirt] = dirt;
-                weights[y, x, Gravel] = gravel + shoulderGravel;
+                // 수정: 갓길 흙과 런오프 자갈을 각 레이어에 더한다.
+                weights[y, x, Dirt] = dirt + surface.Dirt;
+                weights[y, x, Gravel] = gravel + surface.Gravel;
                 weights[y, x, Rock] = rock;
-                weights[y, x, Asphalt] = asphalt;
+                weights[y, x, Asphalt] = surface.Asphalt;
 
                 Normalize(weights, y, x, layers.Length);
             }

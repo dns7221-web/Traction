@@ -129,6 +129,8 @@ public static class TractionBikeSetup
         so.ApplyModifiedProperties();
 
         Undo.AddComponent<TractionBikeBalance>(root);
+        // 추가 생성: 노면 그립. 휠과 트랙은 스스로 찾으므로 따로 연결할 필드가 없다.
+        Undo.AddComponent<TractionSurfaceGrip>(root);
 
         TractionBikeDebugOverlay overlay = Undo.AddComponent<TractionBikeDebugOverlay>(root);
         SerializedObject overlaySerialized = new SerializedObject(overlay);
