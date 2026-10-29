@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "com.dhs.lagmeter": "https://github.com/dns7221-web/unity-lagmeter.git#1.0.0",
+    "com.dhs.lagmeter": "https://github.com/dns7221-web/unity-lagmeter.git#1.3.1",
     "com.unity.ai.navigation": "2.0.12",
     "com.unity.animation.rigging": "1.4.1",
     "com.unity.cinemachine": "3.1.7",

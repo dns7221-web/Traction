@@ -30,7 +30,10 @@ public static class TractionTrackBarrier
 
     private const string MeshPath = "Assets/Project/Meshes/TrackBarrier.asset";
     private const string MaterialPath = "Assets/Project/Materials/TrackBarrier.mat";
-    private const string PhysicsMaterialPath = "Assets/Project/Materials/TrackBarrierSlip.physicsMaterial";
+    // 수정: 확장자를 .physicsMaterial → .asset으로 바꿨다. .physicsMaterial은 유니티가 자체 임포터로
+    // 읽는 "파일 형식"이라 CreateAsset으로 만들면 에러가 난다(이후 버전에서는 예외로 바뀐다고 경고).
+    // 코드로 생성하는 에셋은 .asset으로 저장하는 게 유니티가 안내하는 방식이다 — 메시도 같은 이유로 .asset이다.
+    private const string PhysicsMaterialPath = "Assets/Project/Materials/TrackBarrierSlip.asset";
     private const string ObjectName = "TrackBarrier";
 
     [MenuItem("Tools/Traction/Build Barriers")]
