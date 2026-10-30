@@ -781,7 +781,7 @@ WheelCollider:
   m_SuspensionDistance: 0.13686167
   m_ForceAppPointDistance: 0.20140427
   m_Mass: 15
-  m_WheelDampingRate: 1
+  m_WheelDampingRate: 0.25
   m_ForwardFriction:
     m_ExtremumSlip: 0.4
     m_ExtremumValue: 1
@@ -1406,7 +1406,7 @@ WheelCollider:
   m_SuspensionDistance: 0.1379581
   m_ForceAppPointDistance: 0.21445556
   m_Mass: 15
-  m_WheelDampingRate: 1
+  m_WheelDampingRate: 0.25
   m_ForwardFriction:
     m_ExtremumSlip: 0.4
     m_ExtremumValue: 1
@@ -1737,6 +1737,11 @@ MonoBehaviour:
   lookAhead: 15
   steerGain: 0.05
   timeoutSeconds: 25
+  onlyKinds: 
+  stallSpeed: 0.5
+  settleSeconds: 1
+  launchSeconds: 0.5
+  straightTolerance: 2
 --- !u!4 &1613761891
 Transform:
   m_ObjectHideFlags: 0

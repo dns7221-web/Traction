@@ -149,6 +149,11 @@ public class TractionBikeController : MonoBehaviour
     public bool AutopilotActive { get; set; }
     public float AutopilotThrottle { get; set; }
     public float AutopilotSteer { get; set; }
+    // 추가 생성: 자동 측정용 "기어 중립으로 굴러가기". 켜면 스로틀을 뗐을 때 엔진 브레이크를 걸지 않는다.
+    // 언덕 측정은 v² = v0² − 2gh(탄력만으로 오르기)와 비교하는데, 엔진 브레이크(뒷바퀴 120 N·m, 약 0.2g 감속)가
+    // 걸려 있으면 브레이크를 밟으며 오른 셈이라 에너지 비교가 성립하지 않는다 — 10일차 측정에서 에너지가 13%만 남았다.
+    // 구름저항(노면 Crr, TractionSurfaceGrip)과 공기저항은 실제 손실이므로 그대로 둔다.
+    public bool AutopilotNeutral { get; set; }
     // 추가 생성: 그립 컴포넌트가 휠을 따로 연결받지 않고 컨트롤러에서 가져가도록 노출한다.
     public WheelCollider FrontWheel => frontWheel;
     public WheelCollider RearWheel => rearWheel;
@@ -366,7 +371,8 @@ public class TractionBikeController : MonoBehaviour
         else if (offThrottle)
         {
             frontWheel.brakeTorque = 0f;
-            rearWheel.brakeTorque = engineBrakeTorque;
+            // 수정: 자동 측정이 중립을 요청하면 엔진 브레이크를 걸지 않는다(AutopilotNeutral 주석 참고).
+            rearWheel.brakeTorque = AutopilotActive && AutopilotNeutral ? 0f : engineBrakeTorque;
         }
         else
         {

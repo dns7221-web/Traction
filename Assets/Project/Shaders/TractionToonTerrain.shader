@@ -5,6 +5,8 @@
 // 텍스처(_Control1)가 필요해졌다. 유니티 Terrain은 레이어를 4개씩 묶어 컨트롤맵을 나누므로
 // 5번째 레이어는 _Control1의 R 채널 하나만 쓴다 — 이건 셰이더그래프 전용 관례가 아니라
 // Terrain 렌더러가 스플랫 머티리얼에 이름 규칙으로 값을 꽂아주는 공통 동작이다.
+// 수정: 이름 규칙만으로는 꽂히지 않는다. SubShader 태그 "SplatCount" = "8"이 있어야 Terrain이
+// 4장을 넘는 레이어를 한 패스에 바인딩한다 — 태그가 빠져 있던 동안 아스팔트가 검게 나왔다.
 //
 // The anime look comes from quantizing the diffuse term into three bands and tinting the shaded
 // bands toward blue rather than just darkening them. PBR falloff is what makes stylized textures
@@ -48,6 +50,11 @@ Shader "Traction/Toon Terrain"
             "RenderPipeline" = "UniversalPipeline"
             "TerrainCompatible" = "True"
             "IgnoreProjector" = "True"
+            // 추가 생성: 아스팔트가 까맣게 나오던 원인. 이 태그가 없으면 Terrain은 셰이더가 레이어를
+            // 4장까지만 받는다고 보고 _Control/_Splat0~3만 꽂는다. _Control1은 기본값 "black"으로 남아
+            // 아스팔트 칸(첫 컨트롤맵 가중치가 전부 0)에서 정규화 분모가 1e-4가 되고 알베도가 0이 된다.
+            // HDRP TerrainLit과 같은 값(8)을 줘야 5~8번째 레이어(_Control1, _Splat4~7과 _ST)가 한 패스로 바인딩된다.
+            "SplatCount" = "8"
         }
 
         HLSLINCLUDE

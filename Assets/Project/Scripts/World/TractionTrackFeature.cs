@@ -51,6 +51,10 @@ public static class TractionTrackProfile
     public const float LandingFraction = 0.45f;
     // 요철 간격(m). 하이트맵 해상도(약 1m)의 8배라 모양이 뭉개지지 않는다.
     public const float WhoopSpacing = 8f;
+    // 추가 생성: 측정 프로브가 하중을 평균 내는 피처 구간(길이 비율). 피처 한가운데만 본다.
+    // 프로브(측정)와 PredictAt(예측)이 같은 구간을 써야 둘을 그대로 비교할 수 있어서 여기 둔다.
+    public const float MidWindowStart = 0.35f;
+    public const float MidWindowEnd = 0.65f;
 
     // 피처 시작점에서 x(m) 떨어진 곳의 노면 높이 변화(m). Hill은 지형에서 처리하므로 0.
     public static float HeightAt(TractionTrackFeature f, float x)
@@ -114,6 +118,55 @@ public static class TractionTrackProfile
 
     // 손실이 없을 때 높이 h를 탄력만으로 올랐을 때의 속도: v² = v0² − 2gh. 0이면 못 올라간다.
     public static float CoastSpeedAtTop(float entrySpeed, float height) => Mathf.Sqrt(Mathf.Max(0f, entrySpeed * entrySpeed - 2f * Gravity * height));
+
+    // 추가 생성: 코사인 범프의 곡률을 MidWindow 구간에서 평균 낸 값이 꼭대기(골 바닥) 곡률의 몇 배인지.
+    // 곡률은 꼭대기에서 가장 크고 양옆으로 갈수록 줄어서, 35~65% 평균은 꼭대기 값의 약 0.86배다.
+    // 이걸 빼고 꼭대기 값(1 + v²/gr)과 비교하면 골 측정이 6~7% 모자라 보인다 — 10일차 측정이 실제로 그랬고,
+    // 이 배율을 곱하자 1% 안으로 맞았다.
+    // y'' ∝ −cos(2πx/L)을 [a, b] 구간에서 평균: −(sin 2πb − sin 2πa) / (2π(b − a)).
+    public static float MidWindowCurvatureFactor()
+    {
+        float a = 2f * Mathf.PI * MidWindowStart;
+        float b = 2f * Mathf.PI * MidWindowEnd;
+        return -(Mathf.Sin(b) - Mathf.Sin(a)) / (b - a);
+    }
+
+    // 추가 생성: 실제 진입 속도 speed(m/s)에서의 예측 한 줄. Describe는 피처당 한 줄(108 km/h 기준)이라
+    // 80·95 km/h 회차는 측정값을 무엇과 비교해야 할지 손으로 다시 계산해야 했다. 프로브가 회마다 같이 찍는다.
+    public static string PredictAt(TractionTrackFeature f, float speed)
+    {
+        float k = MidWindowCurvatureFactor();
+        switch (f.kind)
+        {
+            case TractionFeatureKind.Crest:
+            {
+                // n = v²/(g·r). 1을 넘으면 꼭대기에서 노면이 바이크보다 빨리 떨어져 바퀴가 뜬다.
+                // 하중은 음수가 될 수 없으므로(노면이 당기지 못한다) 0에서 자른다.
+                float n = speed * speed / (Gravity * BumpRadius(f));
+                return $"v²/gr {n:0.00} → {(n >= 1f ? "이륙" : "붙어감")}, 구간평균 {Mathf.Max(0f, 1f - k * n):0.00}g";
+            }
+            case TractionFeatureKind.Dip:
+            {
+                float n = speed * speed / (Gravity * BumpRadius(f));
+                return $"구간평균 {1f + k * n:0.00}g (바닥 {1f + n:0.00}g)";
+            }
+            case TractionFeatureKind.Tabletop:
+                return $"{JumpRange(speed):0.0}m · {JumpAirtime(speed):0.00}s, " +
+                       (speed >= TabletopClearSpeed(f) ? "테이블 넘김" : "테이블 위 착지");
+            case TractionFeatureKind.Whoops:
+                return $"노면 입력 {speed / WhoopSpacing:0.0} Hz";
+            case TractionFeatureKind.Hill:
+            {
+                // 손실 없이 오를 수 있는 높이 v0²/2g. 언덕보다 낮으면 정상에 못 가고 도중에 선다.
+                float reach = speed * speed / (2f * Gravity);
+                return reach >= f.height
+                    ? $"무손실 최대 {reach:0.0}m → 정상 {CoastSpeedAtTop(speed, f.height) * 3.6f:0} km/h"
+                    : $"무손실 최대 {reach:0.0}m → 정상(+{f.height:0}m) 못 감";
+            }
+            default:
+                return "";
+        }
+    }
 
     // 콘솔과 측정 결과에 같이 찍는 한 줄 예측. 단위는 사람이 읽기 쉽게 km/h.
     public static string Describe(TractionTrackFeature f)

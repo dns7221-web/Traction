@@ -469,7 +469,11 @@ public static class TractionBikeSetup
         WheelCollider wheel = go.AddComponent<WheelCollider>();
         wheel.radius = radius;
         wheel.suspensionDistance = radius * 0.5f;
-        wheel.wheelDampingRate = 1f;
+        // 수정: 1 → 0.25(유니티 기본값). wheelDampingRate는 바퀴 회전에 비례하는 브레이크 토크(τ = c·ω)라서
+        // 1이면 바이크 전체에 감속 약 0.12·v m/s²(108 km/h에서 0.37g)가 항상 걸렸다. 10일차 언덕 측정에서
+        // 중립으로 굴러도 에너지가 21~32%만 남았고, 이 감쇠를 넣은 시뮬레이션만 실측(상승 6.6~7.7m)과 맞았다.
+        // 타력 주행 감속은 engineBrakeTorque가 따로 맡는다.
+        wheel.wheelDampingRate = 0.25f;
         // Unsprung mass: the wheel, tyre and brake assembly, not the bike. Leaving this at the
         // default 20kg on a 220kg bike makes the suspension behave as if the wheels weigh as much
         // as the engine, and the wheels stop tracking bumps.
