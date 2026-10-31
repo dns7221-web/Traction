@@ -107,9 +107,9 @@ public class TractionPhysicsProbe : MonoBehaviour
         bike.AutopilotSteer = 0f;
         bike.AutopilotNeutral = false;
 
-        // 추가 생성: 런업을 피처 앞 직선 길이 안으로 줄인다. 언덕은 반경 50m 코너가 끝나고 20m 뒤에 시작해서,
-        // 런업 80m를 그대로 쓰면 출발점이 코너 한가운데였다. 그 코너를 108 km/h로 돌려면 린 61도가 필요한데
-        // 아스팔트 한계는 45도라 넘어졌고(10일차 언덕 108 km/h 3번 연속), 95 km/h(필요 55도)는 바깥으로 밀리며
+        // 추가 생성: 런업을 피처 앞 직선 길이 안으로 줄인다. 언덕은 반경 60m 코너가 끝나고 20m 뒤에 시작해서,
+        // 런업 80m를 그대로 쓰면 출발점이 코너 한가운데였다. 그 코너를 108 km/h로 돌려면 린 57도가 필요한데
+        // 아스팔트 한계는 45도라 넘어졌고(10일차 언덕 108 km/h 3번 연속), 95 km/h(필요 50도)는 바깥으로 밀리며
         // 88~90 km/h로 감속된 채 진입했다. 이전 회 조향각이나 멈춘 바퀴를 의심했지만 둘 다 아니었다.
         float usedRunUp = StraightBefore(f.startDistance);
         if (usedRunUp < runUp * 0.5f)
@@ -273,7 +273,7 @@ public class TractionPhysicsProbe : MonoBehaviour
     }
 
     // 추가 생성: 피처 시작점에서 뒤로 가며, 트랙 방향이 피처 방향에서 straightTolerance도 안쪽인 거리(m)를 잰다.
-    // 최대 runUp까지. 5m 구간의 방향을 비교하므로 반경 50m 코너면 코너에 걸친 첫 5m 구간이 약 3도 벗어나
+    // 최대 runUp까지. 5m 구간의 방향을 비교하므로 반경 60m 코너면 코너에 걸친 첫 5m 구간이 약 2.4도 벗어나
     // 거기서 멈춘다 — 언덕은 직선 시작점(피처 20m 앞)까지만 런업으로 쓴다.
     private float StraightBefore(float startDistance)
     {

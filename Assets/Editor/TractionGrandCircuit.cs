@@ -516,9 +516,9 @@ public static class TractionGrandCircuit
     {
         new TractionTrackFeature(TractionFeatureKind.Crest, 180f, 63f, 2.5f),
         new TractionTrackFeature(TractionFeatureKind.Dip, 520f, 55f, 2.0f),
-        new TractionTrackFeature(TractionFeatureKind.Whoops, 1484f, 160f, 0.35f),
+        new TractionTrackFeature(TractionFeatureKind.Whoops, 1514f, 160f, 0.12f),
         new TractionTrackFeature(TractionFeatureKind.Tabletop, 2465f, 60f, 2.5f),
         new TractionTrackFeature(TractionFeatureKind.Crest, 3228f, 60f, 3.0f),
-        new TractionTrackFeature(TractionFeatureKind.Hill, 5138f, 480f, 30f)
+        new TractionTrackFeature(TractionFeatureKind.Hill, 5218f, 360f, 22f)
     };
 }

@@ -20,7 +20,10 @@ public static class TractionTrackBarrier
     // 울타리가 런오프 바깥 끝에 서야 "자갈에서 그립을 잃고 감속한 뒤 벽에 닿는다"는 순서가 성립한다.
     // 고정값으로 두면 런오프 폭을 바꿀 때마다 여기와 어긋난다. 이 값은 런오프 끝에서 벽까지의 여유다.
     private const float OffsetBeyondRunoff = 0.5f;
-    private const float BarrierHeight = 1.2f;
+    // 수정: 1.2 → 2.5 m. 드리프트로 깊게 눕힌 채 벽에 붙으면 바이크가 벽에 튕기다 그대로 넘어가 트랙 밖으로
+    // 나갔다(10일차). 눕힌 바이크의 휠 콜라이더 레이가 벽면을 땅으로 읽어 서스펜션이 차체를 밀어 올리는 것으로
+    // 보는데, 1.2 m는 바이크+라이더 키(약 1.7 m)보다 낮아서 조금만 뜨면 넘어간다. 라이더 머리 위까지 올린다.
+    private const float BarrierHeight = 2.5f;
     // 윗변을 바깥으로 기울이는 각도. 수직 벽은 바퀴가 걸려서 바이크를 넘기고, 눕힌 벽은 스치면서
     // 미끄러진다. 두 바퀴짜리 차량에서는 이 차이가 "계속 달릴 수 있다"와 "넘어진다"를 가른다.
     private const float TopLeanDegrees = 10f;

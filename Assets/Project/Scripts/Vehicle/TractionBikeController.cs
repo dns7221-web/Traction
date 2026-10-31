@@ -82,6 +82,11 @@ public class TractionBikeController : MonoBehaviour
     // 같은 손 반대쪽 끝이라 왼쪽 코너에서 동시에 누르기 불편했다 — Shift는 A/D를 짚은 손 그대로
     // 새끼손가락이 얹혀 있는 자리라 왼쪽 코너링 중에도 자세가 안 바뀐다.
     [SerializeField] private float driftLeanBonus = 16f;
+    // 추가 생성: 드리프트 중 린의 절대 상한(도). 보너스를 그대로 더하면 45 + 16 = 61도까지 눕는데, 그만큼 누우면
+    // 차체가 노면에 거의 붙고, 벽 근처에서는 바이크가 벽에 튕기다 넘어가 트랙 밖으로 나갔다(10일차).
+    // 보너스와 따로 두는 이유: 보너스는 "드리프트가 얼마나 더 눕게 해주나"이고 이쪽은 "어떤 경우에도 여기까지"라서,
+    // 나중에 기본 한계(maxCorneringLean)를 바꿔도 드리프트 최대 린이 따라 올라가지 않는다.
+    [SerializeField] private float maxDriftLean = 52f;
     // 게이지는 실제로 돌고 있을 때만 찬다 — 제자리에서 Q만 누르고 있어도 부스트가 쌓이면
     // "기술"이 아니라 그냥 버튼이 되어버린다.
     [SerializeField] private float driftChargeRate = 0.6f;
@@ -136,6 +141,9 @@ public class TractionBikeController : MonoBehaviour
         get
         {
             float lean = maxCorneringLean + (driftHeld ? driftLeanBonus : 0f);
+            // 추가 생성: 드리프트 중에는 maxDriftLean을 넘지 못한다. 조향 한계와 밸런스 목표 린이 둘 다 이 값을 읽으므로
+            // 여기 한 곳에서 자르면 "핸들은 더 꺾이는데 몸은 안 눕는" 불일치 없이 같이 묶인다.
+            if (driftHeld) lean = Mathf.Min(lean, maxDriftLean);
             if (SurfaceGripScale >= 1f) return lean;
             return Mathf.Atan(SurfaceGripScale * Mathf.Tan(lean * Mathf.Deg2Rad)) * Mathf.Rad2Deg;
         }
@@ -154,6 +162,13 @@ public class TractionBikeController : MonoBehaviour
     // 걸려 있으면 브레이크를 밟으며 오른 셈이라 에너지 비교가 성립하지 않는다 — 10일차 측정에서 에너지가 13%만 남았다.
     // 구름저항(노면 Crr, TractionSurfaceGrip)과 공기저항은 실제 손실이므로 그대로 둔다.
     public bool AutopilotNeutral { get; set; }
+    // 추가 생성: 자동 완주 테스트(TractionLapTest)용 제동(0~1)과 드리프트. 측정 프로브는 직선만 달려서 스로틀만으로
+    // 충분했지만, 한 바퀴를 돌려면 코너 앞에서 앞뒤 브레이크로 감속해야 한다 — 역방향 스로틀은 뒷바퀴 하나만 잡아서
+    // 헤어핀 앞 제동 거리가 모자란다. 드리프트는 사람이 Shift로 눕던 상황(울타리를 넘던 주행)을 재현하려고 둔다.
+    public float AutopilotBrake { get; set; }
+    public bool AutopilotDrift { get; set; }
+    // 추가 생성: 드리프트 중 실제로 허용되는 린(보너스와 상한 중 작은 쪽). 완주 테스트가 드리프트 바퀴의 코너 속도를 계획할 때 읽는다.
+    public float DriftLeanLimit => Mathf.Min(maxCorneringLean + driftLeanBonus, maxDriftLean);
     // 추가 생성: 그립 컴포넌트가 휠을 따로 연결받지 않고 컨트롤러에서 가져가도록 노출한다.
     public WheelCollider FrontWheel => frontWheel;
     public WheelCollider RearWheel => rearWheel;
@@ -205,6 +220,9 @@ public class TractionBikeController : MonoBehaviour
         if (AutopilotActive)
         {
             steerInput = Mathf.Clamp(AutopilotSteer, -1f, 1f);
+            // 추가 생성: 드리프트도 자동 주행 값을 따른다. 게이지·부스트(UpdateDriftAssist)는 건너뛴다 —
+            // 테스트가 보려는 건 린 상한과 울타리이고, 부스트가 끼면 같은 주행을 반복해도 속도가 달라진다.
+            driftHeld = AutopilotDrift;
             return;
         }
 
@@ -294,7 +312,11 @@ public class TractionBikeController : MonoBehaviour
         }
 
         // 추가 생성: 자동 측정 중에는 측정 도구의 스로틀을 쓴다.
-        if (AutopilotActive) throttle = Mathf.Clamp(AutopilotThrottle, -1f, 1f);
+        if (AutopilotActive)
+        {
+            throttle = Mathf.Clamp(AutopilotThrottle, -1f, 1f);
+            brake = Mathf.Clamp01(AutopilotBrake); // 추가 생성: 자동 주행 제동(측정 프로브는 0으로 둔다)
+        }
 
         throttleInput = throttle;
 
