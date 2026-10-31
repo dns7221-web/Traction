@@ -125,6 +125,10 @@ public class TractionLapTest : MonoBehaviour
             float maxLean = 0f, maxOffset = 0f, airTime = 0f, wallAirTime = 0f, topKmh = 0f;
             int wallTouches = 0;
             bool nearWall = false;
+            // 추가 생성: 벽 접근 한 번의 시작 지점·진입 속도·최대 이탈·최대 린. 횟수만으로는 어느 코너에서 밀렸는지
+            // 알 수 없어서(11일차, 1랩에 15.8 m까지 밀린 곳을 못 찾았다) 벽에서 벗어날 때 한 줄로 남긴다.
+            float wallStart = 0f, wallEntryKmh = 0f, wallPeakOffset = 0f, wallPeakLean = 0f;
+            bool wallDrift = false;
             float slowTime = 0f;
             bool timedOut = false;
 
@@ -152,7 +156,24 @@ public class TractionLapTest : MonoBehaviour
 
                 // 벽 근처: 바이크 폭과 기울기를 감안해 울타리 1.2 m 안쪽부터 "붙었다"로 본다.
                 bool wallNow = offset > barrierLine - 1.2f;
-                if (wallNow && !nearWall) wallTouches++;
+                if (wallNow && !nearWall)
+                {
+                    wallTouches++;
+                    wallStart = d;
+                    wallEntryKmh = speed * 3.6f;
+                    wallPeakOffset = 0f;
+                    wallPeakLean = 0f;
+                    wallDrift = bike.AutopilotDrift;
+                }
+                if (wallNow)
+                {
+                    wallPeakOffset = Mathf.Max(wallPeakOffset, offset);
+                    if (balance != null) wallPeakLean = Mathf.Max(wallPeakLean, Mathf.Abs(balance.LeanAngle));
+                }
+                else if (nearWall)
+                {
+                    LogWallApproach(lap, wallStart, wallEntryKmh, wallPeakOffset, wallPeakLean, wallDrift);
+                }
                 nearWall = wallNow;
                 if (!bike.IsGrounded)
                 {
@@ -176,6 +197,8 @@ public class TractionLapTest : MonoBehaviour
                 {
                     incidents++;
                     incidentsTotal++;
+                    // 추가 생성: 벽에 붙은 채 사고가 나면 리스폰으로 접근 기록이 끊기므로 먼저 남긴다.
+                    if (nearWall) LogWallApproach(lap, wallStart, wallEntryKmh, wallPeakOffset, wallPeakLean, wallDrift);
                     Line($"사고: {lap}랩 {incident} @ {Describe(d)} (속도 {speed * 3.6f:0} km/h, 중심선에서 {offset:0.0} m)");
                     yield return Recover(incident == "넘어짐");
                     slowTime = 0f;
@@ -189,6 +212,9 @@ public class TractionLapTest : MonoBehaviour
                     break;
                 }
             }
+
+            // 추가 생성: 벽에 붙은 채로 결승선을 지났으면 그 접근도 이 랩 기록으로 남긴다.
+            if (nearWall) LogWallApproach(lap, wallStart, wallEntryKmh, wallPeakOffset, wallPeakLean, wallDrift);
 
             float lapTime = Time.time - lapStart;
             string mode = driftLap ? "드리프트" : "보통";
@@ -302,6 +328,13 @@ public class TractionLapTest : MonoBehaviour
             if (distance >= f.startDistance - 20f && distance <= f.EndDistance + 20f) where += $", {f.kind} 구간";
         }
         return where;
+    }
+
+    // 추가 생성: 벽 접근 한 번을 한 줄로. 위치는 접근이 시작된 지점 — 밀려 나가기 시작한 코너를 찾으려는 것이다.
+    private void LogWallApproach(int lap, float start, float entryKmh, float peakOffset, float peakLean, bool drift)
+    {
+        Line($"벽 접근: {lap}랩 @ {Describe(start)} (진입 {entryKmh:0} km/h, 중심선에서 최대 {peakOffset:0.0} m, " +
+             $"최대 린 {peakLean:0.0}°{(drift ? ", 드리프트 중" : "")})");
     }
 
     private void Line(string text)
