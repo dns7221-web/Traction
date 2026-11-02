@@ -98,6 +98,8 @@ public static class TractionRearChainLine
         public readonly List<int>[] targets = { new List<int>(), new List<int>() };
         // 추가 생성(13일차, 다시): [0] = +축 쪽, [1] = −축 쪽에서 그쪽 절반 폭을 줄일 요소 번호(중심면을 가로지르는 림).
         public readonly List<int>[] squash = { new List<int>(), new List<int>() };
+        // 추가 생성(13일차, 다시): [0] = +축 쪽, [1] = −축 쪽에서 체인 라인과 따로 넣을 요소 번호(바퀴를 두른 고리와 그 볼트).
+        public readonly List<int>[] hoops = { new List<int>(), new List<int>() };
     }
 
     // 수정(13일차): 메뉴 항목(ApplyToSelection)을 지웠다 — 파일 머리 주석의 이유. 바이크를 찾는 부분은 따라가기 도구의 메뉴로 옮겼다.
@@ -207,6 +209,8 @@ public static class TractionRearChainLine
         // 추가 생성: 옮기지 않은 조각 목록(설명). 로그로 결과를 바로 확인하려는 것이다.
         List<string> notes = new List<string>();
         float[] shifts = new float[2];
+        // 추가 생성(13일차, 다시): 바퀴를 두른 고리와 볼트를 따로 넣을 거리(2b).
+        float[] hoopShifts = new float[2];
 
         for (int s = 0; s < 2; s++)
         {
@@ -246,15 +250,54 @@ public static class TractionRearChainLine
                     if (part.radialMax[c] > radius * NearWheelOfRadius) continue;
 
                     // 수정(13일차): 중심면을 가로지르는 요소는 바깥으로 빼도 반대쪽 끝이 타이어 안을 지난다. 그대로 두고 남긴다.
+                    // 수정(13일차, 다시): 가로지르는 요소는 아래 2b)에서 따로 본다(여기서는 건너뛰기만 한다).
                     bool oneSide = side > 0 ? part.axialMin[c] > 0f : part.axialMax[c] < 0f;
-                    if (!oneSide)
-                    {
-                        notes.Add($"'{part.source.name}' 정점 {part.components[c].Count}개(중심면을 가로지르는 고리라 그대로)");
-                        continue;
-                    }
+                    if (!oneSide) continue;
                     part.targets[s].Add(c);
                 }
             }
+
+            // 2b) 추가 생성(13일차, 다시): 바퀴를 두른 고리(중심면을 가로지르는 본체 조각)와 거기 박힌 볼트.
+            // 고리(정점 316)는 축 뒤 24.5 cm, −13.2 cm에 서 있어서 뒤에서 보면 타이어 왼쪽 옆에 톱니 띠로 보였다. 체인 라인과 같은
+            // 8.5 cm를 옮기면 오른쪽 끝(+7.3 cm)이 반대쪽 옆면 밖으로 나가므로, 고리 자기만큼만(트레드 옆면 띠 − 틈까지) 따로 넣는다.
+            // 반대쪽 끝이 반대쪽 옆면 안에 남는 고리만 옮기고, 고리에 박힌 볼트(같은 쪽에만 있고 고리 반지름 안, 한계 밖)는 같은 거리만큼 옮긴다.
+            float hoopLimit = (sidewall >= 0 ? treadFaces[s] : faces[s]) - side * clearance;
+            float hoopNeed = 0f;
+            float hoopReach = 0f;
+            List<(Part part, int c)> bolts = new List<(Part part, int c)>();
+            foreach (Part part in bodyParts)
+            {
+                for (int c = 0; c < part.components.Count; c++)
+                {
+                    if (part.targets[s].Contains(c) || part.radialMax[c] > radius * NearWheelOfRadius) continue;
+                    float gap = (Outer(part.axialMin[c], part.axialMax[c], side) - hoopLimit) * side;
+                    if (gap <= 0f) continue;
+                    bool crosses = part.axialMin[c] < 0f && part.axialMax[c] > 0f;
+                    if (!crosses)
+                    {
+                        bolts.Add((part, c));
+                        continue;
+                    }
+                    float innerAfter = (side > 0 ? part.axialMin[c] : part.axialMax[c]) - side * gap;
+                    bool fits = side > 0 ? innerAfter > faces[1] + clearance : innerAfter < faces[0] - clearance;
+                    if (!fits)
+                    {
+                        notes.Add($"'{part.source.name}' 정점 {part.components[c].Count}개(중심면을 가로지르고 넣으면 반대쪽으로 넘어서 그대로)");
+                        continue;
+                    }
+                    part.hoops[s].Add(c);
+                    hoopNeed = Mathf.Max(hoopNeed, gap);
+                    hoopReach = Mathf.Max(hoopReach, part.radialMax[c]);
+                }
+            }
+            if (hoopNeed > 0f)
+            {
+                foreach ((Part part, int c) in bolts)
+                {
+                    if (part.radialMax[c] <= hoopReach) part.hoops[s].Add(c);
+                }
+            }
+            hoopShifts[s] = hoopNeed;
 
             // 3) 옮길 거리: 대상 정점마다 그 반지름의 타이어 표면보다 틈만큼 바깥에 오도록 필요한 거리 중 최댓값.
             // 수정(13일차, 다시): 가장 바깥 정점이 타이어 최대 폭보다 틈만큼 안쪽에 오는 거리(안쪽 방향)로 바꿨다.
@@ -299,6 +342,15 @@ public static class TractionRearChainLine
                         count += Squash(moved, part, new List<int> { sidewall }, side, ringLimit, center, axle, squashNotes,
                                         "타이어 옆면 체인 무늬 고리");
                     }
+                }
+
+                // 추가 생성(13일차, 다시): 바퀴를 두른 고리와 볼트를 자기 거리만큼 안쪽으로(2b).
+                if (hoopShifts[s] > 0f && part.hoops[s].Count > 0)
+                {
+                    Vector3 hoopDelta = part.toWheel.inverse.MultiplyVector(-side * hoopShifts[s] * axle);
+                    count += Shift(moved, part.components, part.hoops[s], hoopDelta);
+                    float hoopCm = wheelFilter.transform.TransformVector(axle * hoopShifts[s]).magnitude * 100f;
+                    squashNotes.Add($"'{part.source.name}' 조각 {part.hoops[s].Count}개(바퀴를 두른 고리와 볼트, {hoopCm:0.0} cm 안쪽으로)");
                 }
 
                 if (shifts[s] <= 0f || part.targets[s].Count == 0) continue;
