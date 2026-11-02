@@ -360,6 +360,10 @@ public static class TractionRearChainLine
                 if (part == wheelPart && sidewall >= 0)
                 {
                     float ringLimit = treadFaces[s] - side * clearance;
+                    // 수정(13일차, 다시): 스프로킷 쪽에서는 림·스프로킷과 같은 깊이(depth)까지 넣는다. 트레드는 반지름 22.9 cm 바깥에만
+                    // 있어서 그 안쪽(19.8~22.9 cm)의 고리를 가려 주지 못한다. 림·스프로킷은 이미 7 cm 넘게 들어가 있으니 고리만 바퀴
+                    // 구멍 가장자리에 테처럼 남아 튀어나와 보였다(사용자 확인 — 바퀴만 빼서 보면 정확히 이 부분). 반대쪽은 그대로 둔다.
+                    if (wheelPart.targets[s].Count > 0) ringLimit = faces[s] - side * depth;
                     float ringOuter = Outer(part.axialMin[sidewall], part.axialMax[sidewall], side);
                     if ((ringOuter - ringLimit) * side > 0f)
                     {
