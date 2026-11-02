@@ -63,6 +63,11 @@ public static class TractionRearChainLine
     // 수정(13일차, 다시): 이제는 넣은 조각의 가장 바깥 끝을 타이어 최대 폭보다 이만큼 안쪽에 두는 틈이다. 뒤에서 볼 때 타이어
     // 윤곽과 겹쳐 깜빡이지 않을 만큼만 둔다.
     private const float ClearanceOfRadius = 0.02f;
+    // 추가 생성(13일차, 다시): 바로 뒤에서 이 각도(도)만큼 비스듬히 봐도 스프로킷이 안 보이게 더 넣는 깊이.
+    // 이 타이어는 풍선처럼 둥글어 휠 쪽 가장자리(비드)가 좁고 가운데 구멍이 크다. 스프로킷을 최대 폭 바로 안쪽(−12.4 cm)에 두면
+    // 정확히 뒤에서만 가려지고, 몇 도만 비스듬히 봐도 구멍으로 톱니가 보였다(사용자 확인). 가려 주는 타이어 뒷부분까지의 거리를
+    // 바퀴 반지름으로 잡으면, 각도 θ에서 시선이 옆으로 비켜 가는 폭은 반지름·tanθ다. 추격 카메라가 코너에서 돌아가는 정도로 10°.
+    private const float HiddenViewAngle = 10f;
     // 본체 조각을 "뒷바퀴 둘레 조각"으로 볼 범위(반지름 대비). 요소의 모든 정점이 축에서 이 거리 안에 있어야 한다.
     // 수정: 1.1(가장 가까운 점 기준) → 2.0(가장 먼 점 기준). 엔진까지 이어지는 체인이 1.8배, 본체 몸통은 5배라 그 사이로 잡았다.
     private const float NearWheelOfRadius = 2f;
@@ -131,6 +136,8 @@ public static class TractionRearChainLine
         }
 
         float clearance = radius * ClearanceOfRadius;
+        // 추가 생성(13일차, 다시): 최대 폭에서 안쪽으로 둘 깊이 = 틈 + 비스듬히 볼 때 비켜 가는 폭(HiddenViewAngle 주석).
+        float depth = clearance + radius * Mathf.Tan(HiddenViewAngle * Mathf.Deg2Rad);
         float[] faces = { wheelPart.axialMax[tire], wheelPart.axialMin[tire] };   // [0] = +축 쪽 옆면, [1] = −축 쪽 옆면
         // 추가 생성(13일차): 반지름별 타이어 표면. 가장 넓은 옆면(faces) 하나로는 둥근 단면을 알 수 없다.
         BuildTireProfile(wheelPart.vertices, wheelSource.triangles, wheelPart.components[tire], center, axle, radius,
@@ -173,7 +180,8 @@ public static class TractionRearChainLine
             // 추가 생성(13일차, 다시): 중심면을 가로지르는 바퀴 조각 중 이쪽 끝이 "타이어 최대 폭 − 틈"을 넘는 것(림).
             // 이 모델의 림(정점 400, −13.7 ~ +12.5 cm)은 스프로킷을 넣은 뒤에도 왼쪽 끝이 타이어 밖에 0.7 cm 남아,
             // 뒤에서 보면 타이어 옆에 검은 띠로 보였다. 통째로 옮기면 반대쪽 끝이 반대쪽 옆면 밖으로 나가므로 이쪽 절반만 줄인다.
-            float limit = faces[s] - side * clearance;
+            // 수정(13일차, 다시): 한계를 틈(clearance)에서 깊이(depth)로 — 비스듬히 봐도 가려지게.
+            float limit = faces[s] - side * depth;
             for (int c = 0; c < wheelPart.components.Count; c++)
             {
                 if (c == tire || wheelPart.targets[s].Contains(c)) continue;
@@ -204,11 +212,12 @@ public static class TractionRearChainLine
 
             // 3) 옮길 거리: 대상 정점마다 그 반지름의 타이어 표면보다 틈만큼 바깥에 오도록 필요한 거리 중 최댓값.
             // 수정(13일차, 다시): 가장 바깥 정점이 타이어 최대 폭보다 틈만큼 안쪽에 오는 거리(안쪽 방향)로 바꿨다.
+            // 수정(13일차, 다시): 틈(clearance) 대신 깊이(depth)만큼 안쪽에 오게 한다.
             float need = 0f;
-            need = Mathf.Max(need, SilhouetteShift(wheelPart, s, side, faces[s], center, axle, clearance));
+            need = Mathf.Max(need, SilhouetteShift(wheelPart, s, side, faces[s], center, axle, depth));
             foreach (Part part in bodyParts)
             {
-                need = Mathf.Max(need, SilhouetteShift(part, s, side, faces[s], center, axle, clearance));
+                need = Mathf.Max(need, SilhouetteShift(part, s, side, faces[s], center, axle, depth));
             }
             shifts[s] = need;
         }
@@ -231,7 +240,7 @@ public static class TractionRearChainLine
                 // 추가 생성(13일차, 다시): 림처럼 가로지르는 조각은 이쪽 절반 폭만 줄인다(옮기기와 따로 — 거리가 0이어도 할 수 있다).
                 if (part.squash[s].Count > 0)
                 {
-                    count += Squash(moved, part, s, side, faces[s] - side * clearance, center, axle, squashNotes);
+                    count += Squash(moved, part, s, side, faces[s] - side * depth, center, axle, squashNotes);
                 }
 
                 if (shifts[s] <= 0f || part.targets[s].Count == 0) continue;
@@ -271,8 +280,9 @@ public static class TractionRearChainLine
             Debug.Log($"[Traction] 체인 라인이 이미 타이어 폭 안에 있다. 바꾸지 않았다.{noteText}");
             return true;
         }
-        // 수정(13일차, 다시): 바깥 이동 → 안쪽 이동.
-        Debug.Log($"[Traction] 체인 라인 안쪽 이동 {shiftMetres * 100f:0.0} cm — {string.Join(", ", report)}. 씬을 저장할 것.{exposureText}{noteText}");
+        // 수정(13일차, 다시): 바깥 이동 → 안쪽 이동. 숨기는 각도도 같이 보여 준다.
+        Debug.Log($"[Traction] 체인 라인 안쪽 이동 {shiftMetres * 100f:0.0} cm(뒤에서 ±{HiddenViewAngle:0}°까지 가림) — " +
+                  $"{string.Join(", ", report)}. 씬을 저장할 것.{exposureText}{noteText}");
         return true;
     }
 
