@@ -15,6 +15,14 @@ using UnityEngine;
 //
 // 재질 판정은 TractionSurface.Evaluate로 한다. 지형 페인터가 재질을 칠할 때 쓴 것과 같은
 // 함수라서, 화면에 보이는 자갈과 물리가 느끼는 자갈이 항상 같은 자리에 있다.
+//
+// 추가 생성(12일차): 앞바퀴 캐스터 보정. 뒷바퀴가 떠 있는 동안 앞바퀴의 옆 그립을 낮춘다.
+// 완주 테스트 상세 기록에서 크레스트를 넘은 보통 랩 3번이 전부 앞바퀴부터 착지한 뒤 스핀했다.
+// 앞바퀴만 닿은 0.14초 동안 요가 42 → 476°/s로 커졌고, 뒷바퀴가 닿을 때는 옆 슬립이 이미 0.72라
+// 잡지 못하고 180° 돌았다. 실제 바이크는 앞바퀴 접지점이 조향축보다 뒤에 있어서(트레일), 옆으로 밀리면
+// 바퀴가 그쪽으로 돌아가 버리고 차체를 돌리는 힘이 거의 남지 않는다. 여기서는 조향각이 입력으로 고정돼 있어
+// 앞바퀴가 무게중심 앞에 박힌 고정 날개처럼 작동했다. 뒷바퀴가 받쳐 주지 않으면 이 힘을 버틸 것이 없다.
+// 마찰 곡선을 쓰는 곳이 둘이면 서로 덮어쓰므로, 노면 그립과 같은 자리(SetStiffness)에서 같이 곱한다.
 [RequireComponent(typeof(TractionBikeController))]
 [DisallowMultipleComponent]
 public class TractionSurfaceGrip : MonoBehaviour
@@ -47,6 +55,13 @@ public class TractionSurfaceGrip : MonoBehaviour
     [SerializeField] private SurfaceProfile dirt = new SurfaceProfile(0.75f, 0.06f);
     [SerializeField] private SurfaceProfile gravel = new SurfaceProfile(0.45f, 0.3f);
     [SerializeField] private SurfaceProfile offroad = new SurfaceProfile(0.6f, 0.1f);
+
+    // 추가 생성: 앞바퀴 캐스터 보정 값.
+    [Header("앞바퀴 캐스터 보정")]
+    [Tooltip("뒷바퀴가 떠 있는 동안 앞바퀴 옆 그립에 곱하는 배율. 1이면 보정 없음. " +
+             "앞바퀴 착지 스핀은 옆 그립 1.0에서 0.14초 만에 476°/s까지 갔다. 0.2면 같은 시간에 쌓이는 회전이 약 1/5이라, " +
+             "뒷바퀴가 닿을 때 옆 슬립이 최대 그립 지점(0.2) 안쪽에 머물러 잡힌다는 계산이다.")]
+    [SerializeField, Range(0f, 1f)] private float frontSidewaysWhileRearAirborne = 0.2f;
 
     private TractionBikeController controller;
     private Rigidbody body;
@@ -103,16 +118,31 @@ public class TractionSurfaceGrip : MonoBehaviour
 
     private void FixedUpdate()
     {
+        // 추가 생성: 앞바퀴 캐스터 보정 배율. "뒷바퀴가 떠 있는가"만 본다. 앞바퀴가 같이 떠 있는 동안에도 미리 낮춰 두는
+        // 이유: isGrounded는 직전 물리 스텝의 결과라서, 앞바퀴가 처음 닿는 스텝에는 이 스크립트가 아직 접지를 모른다.
+        // 공중에서 미리 낮춰 두면 그 첫 스텝부터 낮은 그립으로 닿는다. 공중의 마찰은 어차피 쓰이지 않는다.
+        float frontSideScale = rearWheel != null && !rearWheel.isGrounded ? frontSidewaysWhileRearAirborne : 1f;
+
         // 트랙이나 레이스 디렉터가 없는 씬(SampleScene 등)에는 노면이라는 개념이 없다.
         // 아무것도 바꾸지 않고 예전 동작 그대로 둔다.
-        if (raceDirector == null || track == null) return;
+        // 수정(12일차): 노면 판정은 하지 않지만 캐스터 보정은 노면과 상관없는 바이크 물리라 여기서도 건다.
+        if (raceDirector == null || track == null)
+        {
+            if (frontWheel != null) SetStiffness(frontWheel, frontForwardBase, frontSidewaysBase, 1f, frontSideScale);
+            return;
+        }
 
-        if (UpdateWheel(frontWheel, frontForwardBase, frontSidewaysBase, out TractionSurfaceWeights frontSurface, out float frontGrip))
+        if (UpdateWheel(frontWheel, frontForwardBase, frontSidewaysBase, frontSideScale, out TractionSurfaceWeights frontSurface, out float frontGrip))
         {
             FrontSurface = frontSurface;
             FrontGrip = frontGrip;
         }
-        if (UpdateWheel(rearWheel, rearForwardBase, rearSidewaysBase, out TractionSurfaceWeights rearSurface, out float rearGrip))
+        else if (frontWheel != null)
+        {
+            // 추가 생성: 앞바퀴가 떠 있으면 노면 판정은 건너뛰지만, 캐스터 배율은 위 이유로 마지막 노면 그립에 곱해 둔다.
+            SetStiffness(frontWheel, frontForwardBase, frontSidewaysBase, FrontGrip, frontSideScale);
+        }
+        if (UpdateWheel(rearWheel, rearForwardBase, rearSidewaysBase, 1f, out TractionSurfaceWeights rearSurface, out float rearGrip))
         {
             RearSurface = rearSurface;
             RearGrip = rearGrip;
@@ -124,7 +154,8 @@ public class TractionSurfaceGrip : MonoBehaviour
     }
 
     // 바퀴 하나의 노면을 판정해 마찰을 바꾸고 구름저항을 건다. 공중에 떠 있으면 false.
-    private bool UpdateWheel(WheelCollider wheel, WheelFrictionCurve forwardBase, WheelFrictionCurve sidewaysBase,
+    // 수정(12일차): sidewaysScale(캐스터 보정 배율)을 받아 옆 그립에만 곱한다. 앞뒤 그립(가속·제동)은 그대로 둔다.
+    private bool UpdateWheel(WheelCollider wheel, WheelFrictionCurve forwardBase, WheelFrictionCurve sidewaysBase, float sidewaysScale,
                              out TractionSurfaceWeights surface, out float grip)
     {
         surface = default;
@@ -148,7 +179,7 @@ public class TractionSurfaceGrip : MonoBehaviour
         float rollingResistance = Blend(surface, asphalt.rollingResistance, dirt.rollingResistance,
                                         gravel.rollingResistance, offroad.rollingResistance);
 
-        SetStiffness(wheel, forwardBase, sidewaysBase, grip);
+        SetStiffness(wheel, forwardBase, sidewaysBase, grip, sidewaysScale);
         ApplyRollingResistance(hit, rollingResistance);
         return true;
     }
@@ -161,18 +192,25 @@ public class TractionSurfaceGrip : MonoBehaviour
 
     // 원본 마찰 곡선의 stiffness에 그립 배율을 곱해 넣는다. WheelFrictionCurve는 구조체라서
     // 복사본을 고친 뒤 통째로 다시 넣어야 반영된다.
+    // 수정(12일차): sidewaysScale을 옆 그립에만 추가로 곱한다(앞바퀴 캐스터 보정, 나머지는 1).
     private static void SetStiffness(WheelCollider wheel, WheelFrictionCurve forwardBase,
-                                     WheelFrictionCurve sidewaysBase, float grip)
+                                     WheelFrictionCurve sidewaysBase, float grip, float sidewaysScale = 1f)
     {
+        float forwardTarget = forwardBase.stiffness * grip;
+        float sidewaysTarget = sidewaysBase.stiffness * grip * sidewaysScale;
+
         // 거의 안 바뀌었으면 다시 넣지 않는다. 아스팔트 위를 달리는 대부분의 시간에는 할 일이 없다.
-        if (Mathf.Abs(wheel.sidewaysFriction.stiffness - sidewaysBase.stiffness * grip) < 0.001f) return;
+        // 수정(12일차): 옆 그립에만 배율이 따로 붙으므로 앞뒤와 옆을 둘 다 비교한다. 옆만 보면 캐스터 보정이
+        // 풀리는 순간과 노면이 바뀌는 순간이 겹칠 때 앞뒤 그립 갱신을 건너뛸 수 있다.
+        if (Mathf.Abs(wheel.forwardFriction.stiffness - forwardTarget) < 0.001f &&
+            Mathf.Abs(wheel.sidewaysFriction.stiffness - sidewaysTarget) < 0.001f) return;
 
         WheelFrictionCurve forward = forwardBase;
-        forward.stiffness = forwardBase.stiffness * grip;
+        forward.stiffness = forwardTarget;
         wheel.forwardFriction = forward;
 
         WheelFrictionCurve sideways = sidewaysBase;
-        sideways.stiffness = sidewaysBase.stiffness * grip;
+        sideways.stiffness = sidewaysTarget;
         wheel.sidewaysFriction = sideways;
     }
 

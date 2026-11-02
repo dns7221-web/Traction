@@ -935,7 +935,7 @@ GameObject:
   m_Component:
   - component: {fileID: 767772627}
   - component: {fileID: 767772626}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: WheelRear
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -977,7 +977,7 @@ WheelCollider:
     m_Bits: 0
   m_ExcludeLayers:
     serializedVersion: 2
-    m_Bits: 0
+    m_Bits: 512
   m_LayerOverridePriority: 0
   m_Enabled: 1
   m_ProvidesContacts: 0
@@ -1381,7 +1381,11 @@ MonoBehaviour:
   engineSource: {fileID: 1137009857}
   windSource: {fileID: 0}
   gearCount: 4
-  gearStartRpm: 0.25
+  firstGearTopSpeed: 0.3
+  upshiftRpm: 0.92
+  downshiftRpm: 0.55
+  idleRpm: 0.2
+  launchRpm: 0.55
   rpmSmoothing: 5
   minPitch: 0.85
   maxPitch: 1.85
@@ -1513,6 +1517,7 @@ MonoBehaviour:
   offroad:
     grip: 0.6
     rollingResistance: 0.1
+  frontSidewaysWhileRearAirborne: 0.2
 --- !u!114 &1137009859
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1546,7 +1551,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1183902178}
   - component: {fileID: 1183902179}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: WheelFront
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1603,7 +1608,7 @@ WheelCollider:
     m_Bits: 0
   m_ExcludeLayers:
     serializedVersion: 2
-    m_Bits: 0
+    m_Bits: 512
   m_LayerOverridePriority: 0
   m_Enabled: 1
   m_ProvidesContacts: 0
@@ -3972,7 +3977,7 @@ GameObject:
   - component: {fileID: 1949999553}
   - component: {fileID: 1949999552}
   - component: {fileID: 1949999551}
-  m_Layer: 0
+  m_Layer: 9
   m_Name: TrackBarrier
   m_TagString: Untagged
   m_Icon: {fileID: 0}

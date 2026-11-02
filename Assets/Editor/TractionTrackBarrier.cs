@@ -37,7 +37,8 @@ public static class TractionTrackBarrier
     // 읽는 "파일 형식"이라 CreateAsset으로 만들면 에러가 난다(이후 버전에서는 예외로 바뀐다고 경고).
     // 코드로 생성하는 에셋은 .asset으로 저장하는 게 유니티가 안내하는 방식이다 — 메시도 같은 이유로 .asset이다.
     private const string PhysicsMaterialPath = "Assets/Project/Materials/TrackBarrierSlip.asset";
-    private const string ObjectName = "TrackBarrier";
+    // 수정(12일차): private → internal. 레이어 설정 메뉴(TractionPhysicsLayers)가 씬에서 울타리를 이 이름으로 찾는다.
+    internal const string ObjectName = "TrackBarrier";
 
     [MenuItem("Tools/Traction/Build Barriers")]
     public static void BuildBarriers()
@@ -102,6 +103,10 @@ public static class TractionTrackBarrier
         // 정적 콜라이더는 비볼록이어도 되므로 그대로 둔다.
         collider.convex = false;
         collider.sharedMaterial = LoadOrCreatePhysicsMaterial();
+
+        // 추가 생성(12일차): 울타리 전용 레이어에 둔다. 바퀴가 울타리를 땅으로 읽지 않게 하는 설정이다(TractionPhysicsLayers 주석).
+        // 다시 만들 때마다 여기서 걸어야 Apply Barrier Layers를 또 누르지 않아도 된다.
+        if (TractionPhysicsLayers.EnsureLayers(out _, out int barrierLayer)) go.layer = barrierLayer;
 
         EditorUtility.SetDirty(go);
         Debug.Log($"[Traction] 울타리 생성 완료 — 구간 {count}개, 정점 {mesh.vertexCount}개, " +

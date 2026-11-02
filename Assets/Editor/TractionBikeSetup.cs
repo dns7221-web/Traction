@@ -343,6 +343,9 @@ public static class TractionBikeSetup
                   $"반지름 {front.Radius:F3} / {rear.Radius:F3} m, " +
                   $"휠베이스 {front.Bounds.center.z - rear.Bounds.center.z:F3} m. " +
                   $"원본 메시 복구 {restored}개, 스플리터 산출물 제거 {removed}개.");
+
+        // 추가 생성(12일차): 위에서 원본 메시로 되돌렸으므로 뒷바퀴 스프로킷 보정을 다시 건다(TractionWheelSprocketInset 주석).
+        TractionWheelSprocketInset.Apply(bike);
     }
 
     // The mesh as imported, taken from the prefab the scene object still instantiates. A split run
@@ -498,6 +501,12 @@ public static class TractionBikeSetup
         WheelFrictionCurve forward = wheel.forwardFriction;
         forward.stiffness = 2f;
         wheel.forwardFriction = forward;
+
+        // 추가 생성(12일차): 바퀴 전용 레이어에 두고 울타리를 제외한다. 이유는 TractionPhysicsLayers 주석.
+        if (TractionPhysicsLayers.EnsureLayers(out int wheelLayer, out int barrierLayer))
+        {
+            TractionPhysicsLayers.ApplyToWheel(wheel, wheelLayer, barrierLayer);
+        }
 
         return wheel;
     }

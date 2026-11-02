@@ -13,6 +13,11 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Rigidbody))]
 public class TractionBikeController : MonoBehaviour
 {
+    // 추가 생성(12일차): 바퀴 전용 레이어와 울타리 레이어의 이름. 에디터 메뉴(TractionPhysicsLayers)가 레이어를 만들 때와
+    // 아래 Awake의 런타임 보정이 같은 이름을 읽는다. 한쪽만 바꾸면 보정이 조용히 꺼지므로 여기 한 곳에 둔다.
+    public const string WheelLayerName = "BikeWheel";
+    public const string BarrierLayerName = "TrackBarrier";
+
     [Header("Wheels")]
     [SerializeField] private WheelCollider frontWheel;
     [SerializeField] private WheelCollider rearWheel;
@@ -203,6 +208,26 @@ public class TractionBikeController : MonoBehaviour
             Vector3 axleMidpoint = (frontWheel.transform.localPosition + rearWheel.transform.localPosition) * 0.5f;
             body.centerOfMass = axleMidpoint + centerOfMassOffset;
         }
+
+        IgnoreBarrierForWheels(); // 추가 생성
+    }
+
+    // 추가 생성(12일차): 바퀴가 울타리를 땅으로 읽지 않게 한다. 이유는 TractionPhysicsLayers(에디터) 주석에 있다.
+    // 레이어와 충돌 매트릭스는 에디터 메뉴가 프로젝트에 저장하지만, 매트릭스 저장이 빠졌거나 프로젝트 설정만 안 따라온
+    // 경우에도 Play에서는 확실히 걸리도록 여기서 한 번 더 건다. 레이어가 아직 없으면(메뉴를 안 눌렀으면) 아무것도 하지 않는다.
+    private void IgnoreBarrierForWheels()
+    {
+        int barrierLayer = LayerMask.NameToLayer(BarrierLayerName);
+        if (barrierLayer < 0) return;
+
+        // 콜라이더별 제외 레이어. 바퀴 자기 자신에게만 걸리므로 차체(루트의 BoxCollider)는 계속 울타리에 막힌다.
+        if (frontWheel != null) frontWheel.excludeLayers = frontWheel.excludeLayers | (1 << barrierLayer);
+        if (rearWheel != null) rearWheel.excludeLayers = rearWheel.excludeLayers | (1 << barrierLayer);
+
+        // 레이어 충돌 매트릭스. 바퀴가 차체와 같은 레이어에 있으면 이걸 끄는 순간 차체도 울타리를 통과하므로,
+        // 바퀴 레이어가 따로 있을 때만 끈다.
+        int wheelLayer = LayerMask.NameToLayer(WheelLayerName);
+        if (wheelLayer >= 0 && wheelLayer != gameObject.layer) Physics.IgnoreLayerCollision(wheelLayer, barrierLayer, true);
     }
 
     private void Start()
