@@ -68,6 +68,8 @@ public static class TractionRearChainLine
     // 정확히 뒤에서만 가려지고, 몇 도만 비스듬히 봐도 구멍으로 톱니가 보였다(사용자 확인). 가려 주는 타이어 뒷부분까지의 거리를
     // 바퀴 반지름으로 잡으면, 각도 θ에서 시선이 옆으로 비켜 가는 폭은 반지름·tanθ다. 추격 카메라가 코너에서 돌아가는 정도로 10°.
     private const float HiddenViewAngle = 10f;
+    // 추가 생성(13일차, 다시): 바퀴 반지름의 이 비율까지 닿는 가로지르는 조각은 트레드(타이어)로 본다. 림은 반지름의 77%까지라 빠진다.
+    private const float TreadOfRadius = 0.95f;
     // 본체 조각을 "뒷바퀴 둘레 조각"으로 볼 범위(반지름 대비). 요소의 모든 정점이 축에서 이 거리 안에 있어야 한다.
     // 수정: 1.1(가장 가까운 점 기준) → 2.0(가장 먼 점 기준). 엔진까지 이어지는 체인이 1.8배, 본체 몸통은 5배라 그 사이로 잡았다.
     private const float NearWheelOfRadius = 2f;
@@ -135,12 +137,34 @@ public static class TractionRearChainLine
             return false;
         }
 
+        // 추가 생성(13일차, 다시): 타이어 조각 묶음. 이 모델의 타이어는 옆면(정점 1944, 반지름 18.6~24.3 cm)과 트레드(360,
+        // 21.5~29.1 cm)가 서로 떨어진 두 조각이다. 가장 큰 조각(옆면)만 타이어로 보면 트레드가 "중심면을 가로지르는 림"으로 잡혀
+        // 폭이 줄어든다(깊이 넣었을 때 왼쪽 절반이 약 45% 줄었다). 바퀴 반지름의 TreadOfRadius까지 닿고 중심면을 가로지르는 조각도
+        // 타이어로 묶어, 옮기지도 줄이지도 않고 옆면·단면을 잴 때도 같이 쓴다.
+        HashSet<int> tireParts = new HashSet<int> { tire };
+        List<int> tireVertices = new List<int>(wheelPart.components[tire]);
+        for (int c = 0; c < wheelPart.components.Count; c++)
+        {
+            if (c == tire) continue;
+            bool crosses = wheelPart.axialMin[c] < 0f && wheelPart.axialMax[c] > 0f;
+            if (!crosses || wheelPart.radialMax[c] < radius * TreadOfRadius) continue;
+            tireParts.Add(c);
+            tireVertices.AddRange(wheelPart.components[c]);
+        }
+
         float clearance = radius * ClearanceOfRadius;
         // 추가 생성(13일차, 다시): 최대 폭에서 안쪽으로 둘 깊이 = 틈 + 비스듬히 볼 때 비켜 가는 폭(HiddenViewAngle 주석).
         float depth = clearance + radius * Mathf.Tan(HiddenViewAngle * Mathf.Deg2Rad);
-        float[] faces = { wheelPart.axialMax[tire], wheelPart.axialMin[tire] };   // [0] = +축 쪽 옆면, [1] = −축 쪽 옆면
+        // 수정(13일차, 다시): 옆면 위치를 타이어 조각 묶음 전체에서 잰다(옆면과 트레드 중 더 바깥).
+        float[] faces = { float.MinValue, float.MaxValue };   // [0] = +축 쪽 옆면, [1] = −축 쪽 옆면
+        foreach (int c in tireParts)
+        {
+            faces[0] = Mathf.Max(faces[0], wheelPart.axialMax[c]);
+            faces[1] = Mathf.Min(faces[1], wheelPart.axialMin[c]);
+        }
         // 추가 생성(13일차): 반지름별 타이어 표면. 가장 넓은 옆면(faces) 하나로는 둥근 단면을 알 수 없다.
-        BuildTireProfile(wheelPart.vertices, wheelSource.triangles, wheelPart.components[tire], center, axle, radius,
+        // 수정(13일차, 다시): 옆면 조각만이 아니라 트레드까지 묶은 정점으로 잰다 — 옆면 조각은 반지름 24.3 cm까지라 어깨가 비었다.
+        BuildTireProfile(wheelPart.vertices, wheelSource.triangles, tireVertices, center, axle, radius,
                          out float[] profilePos, out float[] profileNeg);
 
         // 바퀴 둘레의 다른 부품(본체 등). 편집 모드에서는 바퀴 부품이 모델에 들어 있던 자리 그대로라 본체와의 상대 위치가 원래 모델과 같다.
@@ -171,7 +195,8 @@ public static class TractionRearChainLine
             // 1) 바퀴 메시: 중심면 한쪽에만 있으면서 그쪽 옆면 밖으로 나간 요소(스프로킷 고리·톱니·볼트).
             for (int c = 0; c < wheelPart.components.Count; c++)
             {
-                if (c == tire) continue;
+                // 수정(13일차, 다시): 가장 큰 조각만이 아니라 타이어 조각 묶음 전체를 뺀다.
+                if (tireParts.Contains(c)) continue;
                 if (IsOutside(wheelPart.axialMin[c], wheelPart.axialMax[c], faces[s], side)) wheelPart.targets[s].Add(c);
             }
             // 이쪽에 스프로킷이 없으면 체인 라인도 없다(반대쪽은 브레이크 쪽이라 건드리지 않는다).
@@ -184,7 +209,8 @@ public static class TractionRearChainLine
             float limit = faces[s] - side * depth;
             for (int c = 0; c < wheelPart.components.Count; c++)
             {
-                if (c == tire || wheelPart.targets[s].Contains(c)) continue;
+                // 수정(13일차, 다시): 타이어 조각 묶음(옆면·트레드)은 줄이지 않는다.
+                if (tireParts.Contains(c) || wheelPart.targets[s].Contains(c)) continue;
                 bool crosses = wheelPart.axialMin[c] < 0f && wheelPart.axialMax[c] > 0f;
                 if (!crosses) continue;
                 if ((Outer(wheelPart.axialMin[c], wheelPart.axialMax[c], side) - limit) * side > 0f) wheelPart.squash[s].Add(c);
