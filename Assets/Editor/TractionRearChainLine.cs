@@ -18,6 +18,12 @@ using UnityEngine;
 //   타이어를 뚫고 1~4 cm 나왔다 — 플레이 중 달릴 때 보였다. 끝까지 덮으려면 바이크 중심면(0 cm)까지 넣어야 해서, 넣는
 //   방향으로는 풀 수 없다. 실제 광폭 타이어 바이크처럼 체인 라인을 타이어 밖으로 빼고, 반지름마다 잰 타이어 표면과
 //   겹치지 않을 만큼만 옮긴다. 원본 모델도 체인 안쪽 끝(−11.6 cm)이 가장 넓은 옆면(−13.0 cm)에 1.4 cm 묻혀 있었다.
+// 수정(13일차, 다시): 바깥으로 빼니 뒤(추격 카메라)에서 체인과 스프로킷이 타이어 옆으로 튀어나와 보였다. 그런데 위의 "어깨를
+//   뚫고 나옴"은 사실 단면 때문만이 아니었다 — 플레이 중 뒷바퀴가 서스펜션에 앉아 6.1 cm 내려가는데 체인 고리는 본체에 붙어
+//   제자리라, 고리 윗부분이 타이어 어깨 위로 떠 있었다. 그 어긋남은 TractionRearWheelFollowerBuilder(체인 쪽 부품이 바퀴를
+//   따라 돈다)가 고친다. 그래서 다시 안쪽으로 넣되, 기준을 "뒤에서 봤을 때 타이어 최대 폭 안에 숨는 것"으로 잡는다. 이 큰
+//   스프로킷(반지름 약 20 cm, 타이어의 70%)에서 엔진으로 가는 체인은 바퀴 앞쪽 위아래 어깨(반지름 26 cm 이후)에서 타이어 표면
+//   밖으로 나올 수밖에 없다. 그 구간은 숨길 수 없어서 로그에 폭과 반지름만 남긴다.
 //
 // 원본 FBX는 건드리지 않는다. 메시를 복사해 해당 조각의 정점만 축 방향으로 옮긴 뒤 별도 에셋으로 저장하고, 씬의 MeshFilter가
 // 그 복사본을 쓰게 한다(프리팹 인스턴스 오버라이드). 앞바퀴에는 걸지 않는다 — 앞바퀴의 브레이크 디스크도 타이어 밖에 있지만
@@ -38,6 +44,8 @@ using UnityEngine;
 // 옮기는 거리(수정(13일차)): 대상 정점마다, 그 정점의 반지름에서 잰 타이어 표면보다 틈(ClearanceOfRadius)만큼 바깥에 오도록
 // 필요한 거리를 구하고 그중 가장 큰 값을 쓴다. 타이어 반지름 밖(엔진 쪽으로 뻗은 체인)이나 안(축 고리) 정점은 타이어와 겹칠
 // 수 없으므로 계산에서 뺀다.
+// 수정(13일차, 다시): 대상 조각의 가장 바깥 정점이 타이어 최대 폭보다 틈만큼 안쪽에 오는 거리로 안쪽으로 옮긴다(SilhouetteShift).
+// 반지름별 단면(BuildTireProfile)은 옮긴 뒤 타이어 표면 밖에 남는 구간을 재는 데만 쓴다(Exposure).
 //
 // 실행: Tools → Traction → Offset Rear Chain Line → 씬 저장. Use Model Parts As Wheels는 원본 메시로 되돌리므로 끝에서 이
 // 보정을 다시 부른다.
@@ -50,6 +58,8 @@ public static class TractionRearChainLine
     // 수정(13일차): MarginOfRadius(안쪽으로 넣는 깊이, 반지름의 10%)를 없애고 이 값으로 바꿨다.
     // 빼낸 조각과 타이어 표면 사이에 남길 최소 틈(반지름 대비). 0.02면 약 0.6 cm — 맞닿아 깜빡이는 것(z-fighting)은 막고,
     // 체인이 타이어에서 떠 보이지 않을 만큼만 띄운다.
+    // 수정(13일차, 다시): 이제는 넣은 조각의 가장 바깥 끝을 타이어 최대 폭보다 이만큼 안쪽에 두는 틈이다. 뒤에서 볼 때 타이어
+    // 윤곽과 겹쳐 깜빡이지 않을 만큼만 둔다.
     private const float ClearanceOfRadius = 0.02f;
     // 본체 조각을 "뒷바퀴 둘레 조각"으로 볼 범위(반지름 대비). 요소의 모든 정점이 축에서 이 거리 안에 있어야 한다.
     // 수정: 1.1(가장 가까운 점 기준) → 2.0(가장 먼 점 기준). 엔진까지 이어지는 체인이 1.8배, 본체 몸통은 5배라 그 사이로 잡았다.
@@ -177,18 +187,20 @@ public static class TractionRearChainLine
             }
 
             // 3) 옮길 거리: 대상 정점마다 그 반지름의 타이어 표면보다 틈만큼 바깥에 오도록 필요한 거리 중 최댓값.
-            float[] profile = side > 0 ? profilePos : profileNeg;
+            // 수정(13일차, 다시): 가장 바깥 정점이 타이어 최대 폭보다 틈만큼 안쪽에 오는 거리(안쪽 방향)로 바꿨다.
             float need = 0f;
-            need = Mathf.Max(need, RequiredShift(wheelPart, s, side, profile, center, axle, radius, clearance));
+            need = Mathf.Max(need, SilhouetteShift(wheelPart, s, side, faces[s], center, axle, clearance));
             foreach (Part part in bodyParts)
             {
-                need = Mathf.Max(need, RequiredShift(part, s, side, profile, center, axle, radius, clearance));
+                need = Mathf.Max(need, SilhouetteShift(part, s, side, faces[s], center, axle, clearance));
             }
             shifts[s] = need;
         }
 
-        // 4) 옮기기. 거리가 0이면(이미 떨어져 있으면) 그 쪽은 건드리지 않는다.
+        // 4) 옮기기. 거리가 0이면(이미 타이어 폭 안이면) 그 쪽은 건드리지 않는다.
         List<string> report = new List<string>();
+        // 추가 생성(13일차, 다시): 옮긴 뒤 타이어 표면 밖에 남은 정점의 최대 폭과 반지름 범위(바퀴 메시 단위).
+        ExposureStats exposure = new ExposureStats { radiusMin = float.MaxValue };
         List<Part> allParts = new List<Part> { wheelPart };
         allParts.AddRange(bodyParts);
         foreach (Part part in allParts)
@@ -200,8 +212,11 @@ public static class TractionRearChainLine
                 if (shifts[s] <= 0f || part.targets[s].Count == 0) continue;
                 int side = s == 0 ? 1 : -1;
                 // 바퀴 공간에서 정한 이동(바깥 = +side 방향)을 이 부품의 로컬 공간 벡터로 바꾼다(부품마다 회전·스케일이 다를 수 있다).
-                Vector3 delta = part.toWheel.inverse.MultiplyVector(side * shifts[s] * axle);
+                // 수정(13일차, 다시): 안쪽(−side 방향)으로 옮긴다.
+                Vector3 delta = part.toWheel.inverse.MultiplyVector(-side * shifts[s] * axle);
                 count += Shift(moved, part.components, part.targets[s], delta);
+                // 추가 생성(13일차, 다시): 옮긴 뒤 타이어 표면 밖에 남는 정점(어깨에서 엔진으로 나가는 체인)을 잰다.
+                Exposure(part, moved, s, side, side > 0 ? profilePos : profileNeg, center, axle, radius, ref exposure);
             }
 
             if (count > 0)
@@ -219,13 +234,68 @@ public static class TractionRearChainLine
         // 이동 거리를 m로 보여 준다. 메시 단위에 부품 스케일이 곱해진 값이라 TransformVector로 바꾼다.
         float shiftMetres = wheelFilter.transform.TransformVector(axle * Mathf.Max(shifts[0], shifts[1])).magnitude;
         string noteText = notes.Count > 0 ? "\n옮기지 않은 조각:\n  " + string.Join("\n  ", notes) : "";
+        // 추가 생성(13일차, 다시): 숨길 수 없는 구간(타이어 표면 밖에 남은 정점)을 cm로 보여 준다.
+        float toCm = wheelFilter.transform.TransformVector(axle).magnitude * 100f;
+        string exposureText = exposure.count > 0
+            ? $"\n타이어 표면 밖에 남은 정점 {exposure.count}개: 반지름 {exposure.radiusMin * toCm:0.0}~{exposure.radiusMax * toCm:0.0} cm, 최대 {exposure.width * toCm:0.0} cm"
+            : "\n타이어 표면 밖에 남은 정점 없음";
         if (report.Count == 0)
         {
-            Debug.Log($"[Traction] 체인 라인이 이미 타이어 표면과 떨어져 있다. 바꾸지 않았다.{noteText}");
+            // 수정(13일차, 다시): 문구를 "타이어 폭 안"으로 바꿨다.
+            Debug.Log($"[Traction] 체인 라인이 이미 타이어 폭 안에 있다. 바꾸지 않았다.{noteText}");
             return true;
         }
-        Debug.Log($"[Traction] 체인 라인 바깥 이동 {shiftMetres * 100f:0.0} cm — {string.Join(", ", report)}. 씬을 저장할 것.{noteText}");
+        // 수정(13일차, 다시): 바깥 이동 → 안쪽 이동.
+        Debug.Log($"[Traction] 체인 라인 안쪽 이동 {shiftMetres * 100f:0.0} cm — {string.Join(", ", report)}. 씬을 저장할 것.{exposureText}{noteText}");
         return true;
+    }
+
+    // 추가 생성(13일차, 다시): 옮긴 뒤 타이어 표면 밖에 남은 정점 통계.
+    private struct ExposureStats
+    {
+        public int count;
+        public float width;
+        public float radiusMin;
+        public float radiusMax;
+    }
+
+    // 추가 생성(13일차, 다시): 한 부품의 s쪽 대상 조각을 가장 바깥 정점이 타이어 최대 폭(face)보다 clearance만큼 안쪽에 오게 하려면
+    // 안쪽으로 몇(바퀴 메시 단위) 옮겨야 하나. 뒤에서 봤을 때 타이어 윤곽 안에 숨기려는 것이다.
+    private static float SilhouetteShift(Part part, int s, int side, float face, Vector3 center, Vector3 axle, float clearance)
+    {
+        float need = 0f;
+        foreach (int c in part.targets[s])
+        {
+            foreach (int v in part.components[c])
+            {
+                float along = Vector3.Dot(part.toWheel.MultiplyPoint3x4(part.vertices[v]) - center, axle);
+                need = Mathf.Max(need, (along - face) * side + clearance);
+            }
+        }
+        return need;
+    }
+
+    // 추가 생성(13일차, 다시): 옮긴 정점(moved) 중 그 반지름의 타이어 표면보다 바깥에 있는 것을 센다. 타이어 반지름 밖이나
+    // 안(축 근처)은 타이어 표면이 없으므로 세지 않는다.
+    private static void Exposure(Part part, Vector3[] moved, int s, int side, float[] profile, Vector3 center, Vector3 axle,
+                                 float radius, ref ExposureStats stats)
+    {
+        foreach (int c in part.targets[s])
+        {
+            foreach (int v in part.components[c])
+            {
+                Vector3 offset = part.toWheel.MultiplyPoint3x4(moved[v]) - center;
+                float along = Vector3.Dot(offset, axle);
+                float across = Mathf.Sqrt(Mathf.Max(0f, offset.sqrMagnitude - along * along));
+                if (!ProfileAt(profile, across, radius, side, out float surface)) continue;
+                float outside = (along - surface) * side;
+                if (outside <= 0f) continue;
+                stats.count++;
+                stats.width = Mathf.Max(stats.width, outside);
+                stats.radiusMin = Mathf.Min(stats.radiusMin, across);
+                stats.radiusMax = Mathf.Max(stats.radiusMax, across);
+            }
+        }
     }
 
     // 추가 생성(13일차): 메시를 연결 요소로 나누고 요소별 축 방향 범위·축에서의 최대 거리를 잰다.
@@ -244,25 +314,8 @@ public static class TractionRearChainLine
         return part;
     }
 
-    // 추가 생성(13일차): 한 부품의 s쪽 대상 정점이 타이어 표면보다 clearance만큼 바깥에 오려면 몇(바퀴 메시 단위) 옮겨야 하나.
-    // 정점의 반지름이 타이어 반지름 범위 밖이면 타이어와 겹칠 수 없으므로 뺀다.
-    private static float RequiredShift(Part part, int s, int side, float[] profile, Vector3 center, Vector3 axle,
-                                       float radius, float clearance)
-    {
-        float need = 0f;
-        foreach (int c in part.targets[s])
-        {
-            foreach (int v in part.components[c])
-            {
-                Vector3 offset = part.toWheel.MultiplyPoint3x4(part.vertices[v]) - center;
-                float along = Vector3.Dot(offset, axle);
-                float across = Mathf.Sqrt(Mathf.Max(0f, offset.sqrMagnitude - along * along));
-                if (!ProfileAt(profile, across, radius, side, out float surface)) continue;
-                need = Mathf.Max(need, (surface - along) * side + clearance);
-            }
-        }
-        return need;
-    }
+    // 수정(13일차, 다시): 바깥으로 뺄 거리를 구하던 RequiredShift(반지름별 표면보다 틈만큼 바깥)를 지웠다.
+    // 안쪽으로 넣는 거리는 SilhouetteShift가, 표면 밖에 남는 구간은 Exposure가 잰다.
 
     // 추가 생성(13일차): 반지름별 타이어 표면의 축 방향 위치를 표본으로 만든다. pos[k]는 +축 쪽 가장 바깥, neg[k]는 −축 쪽
     // 가장 바깥이다(반지름 = radius·k/(표본 수−1)). 타이어가 없는 반지름은 NaN.

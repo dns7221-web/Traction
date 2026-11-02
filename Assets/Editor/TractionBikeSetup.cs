@@ -347,6 +347,7 @@ public static class TractionBikeSetup
         // 추가 생성(12일차): 위에서 원본 메시로 되돌렸으므로 뒷바퀴 스프로킷 보정을 다시 건다(TractionWheelSprocketInset 주석).
         // 수정(13일차): 보정이 안쪽으로 넣기에서 체인 라인 바깥으로 빼기로 바뀌어 TractionRearChainLine을 부른다(그 파일 주석).
         // 수정(13일차): 체인 라인 보정 뒤 체인·고리가 뒷바퀴를 따라가게 나누는 것까지 한 번에 한다(TractionRearWheelFollowerBuilder 주석).
+        // 체인 라인 보정은 다시 안쪽(뒤에서 타이어 폭 안에 숨기기)으로 바뀌었다(TractionRearChainLine 머리 주석).
         TractionRearWheelFollowerBuilder.Build(bike);
     }
 
