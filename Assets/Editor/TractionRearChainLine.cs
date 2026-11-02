@@ -26,6 +26,8 @@ using UnityEngine;
 //   밖으로 나올 수밖에 없다. 그 구간은 숨길 수 없어서 로그에 폭과 반지름만 남긴다.
 //   추가: 바퀴 림(중심면을 가로지르는 조각)도 왼쪽 끝이 타이어보다 0.7 cm 밖이라 뒤에서 검은 띠로 보였다. 림은 옮기지 않고
 //   스프로킷 쪽 절반의 폭만 같은 한계까지 줄인다(Squash).
+//   추가: 사용자가 가리킨 "튀어나온 검은 체인"은 사실 타이어 옆면에 붙은 체인 무늬 고리(타이어 메시의 가장 큰 조각)였다.
+//   트레드 옆면 띠보다 0.5 cm 바깥이라, 양쪽 모두 띠 안쪽으로 줄여 띠 뒤에 숨긴다(sidewall).
 //
 // 원본 FBX는 건드리지 않는다. 메시를 복사해 해당 조각의 정점만 축 방향으로 옮긴 뒤 별도 에셋으로 저장하고, 씬의 MeshFilter가
 // 그 복사본을 쓰게 한다(프리팹 인스턴스 오버라이드). 앞바퀴에는 걸지 않는다 — 앞바퀴의 브레이크 디스크도 타이어 밖에 있지만
@@ -162,6 +164,24 @@ public static class TractionRearChainLine
             faces[0] = Mathf.Max(faces[0], wheelPart.axialMax[c]);
             faces[1] = Mathf.Min(faces[1], wheelPart.axialMin[c]);
         }
+        // 추가 생성(13일차, 다시): 타이어 옆면의 체인 무늬 고리. 가장 큰 조각(정점 1944)은 휠 쪽 가장자리와 양쪽 옆면에 붙은 체인
+        // 무늬 고리(반지름 20.5~24.5 cm, −13.0~−11.5 cm에 정점이 몰린 링크 모양)이고, 트레드 조각(360)에는 반지름 21.5~25.5 cm에
+        // −12.5 cm의 평평한 옆면 띠가 있다. 고리가 그 띠보다 0.5 cm 바깥이라 뒤에서 보면 타이어 옆에 검은 체인이 튀어나와 보였다
+        // (사용자 확인 — 스프로킷을 8.5 cm 넣어도 그대로였던 이유). 가장 큰 조각이 트레드까지 닿지 않으면 이 고리로 보고, 양쪽
+        // 절반을 트레드 옆면 띠보다 틈만큼 안쪽으로 줄인다. 띠가 불투명한 면이라 그 뒤로 숨는다.
+        int sidewall = -1;
+        float[] treadFaces = { float.MinValue, float.MaxValue };
+        if (tireParts.Count > 1 && wheelPart.radialMax[tire] < radius * TreadOfRadius)
+        {
+            sidewall = tire;
+            foreach (int c in tireParts)
+            {
+                if (c == tire) continue;
+                treadFaces[0] = Mathf.Max(treadFaces[0], wheelPart.axialMax[c]);
+                treadFaces[1] = Mathf.Min(treadFaces[1], wheelPart.axialMin[c]);
+            }
+        }
+
         // 추가 생성(13일차): 반지름별 타이어 표면. 가장 넓은 옆면(faces) 하나로는 둥근 단면을 알 수 없다.
         // 수정(13일차, 다시): 옆면 조각만이 아니라 트레드까지 묶은 정점으로 잰다 — 옆면 조각은 반지름 24.3 cm까지라 어깨가 비었다.
         BuildTireProfile(wheelPart.vertices, wheelSource.triangles, tireVertices, center, axle, radius,
@@ -266,7 +286,19 @@ public static class TractionRearChainLine
                 // 추가 생성(13일차, 다시): 림처럼 가로지르는 조각은 이쪽 절반 폭만 줄인다(옮기기와 따로 — 거리가 0이어도 할 수 있다).
                 if (part.squash[s].Count > 0)
                 {
-                    count += Squash(moved, part, s, side, faces[s] - side * depth, center, axle, squashNotes);
+                    count += Squash(moved, part, part.squash[s], side, faces[s] - side * depth, center, axle, squashNotes,
+                                    "중심면을 가로지르는 림");
+                }
+                // 추가 생성(13일차, 다시): 타이어 옆면의 체인 무늬 고리를 트레드 옆면 띠 안쪽으로(양쪽 다, 스프로킷과 상관없이).
+                if (part == wheelPart && sidewall >= 0)
+                {
+                    float ringLimit = treadFaces[s] - side * clearance;
+                    float ringOuter = Outer(part.axialMin[sidewall], part.axialMax[sidewall], side);
+                    if ((ringOuter - ringLimit) * side > 0f)
+                    {
+                        count += Squash(moved, part, new List<int> { sidewall }, side, ringLimit, center, axle, squashNotes,
+                                        "타이어 옆면 체인 무늬 고리");
+                    }
                 }
 
                 if (shifts[s] <= 0f || part.targets[s].Count == 0) continue;
@@ -340,9 +372,11 @@ public static class TractionRearChainLine
     // 추가 생성(13일차, 다시): 중심면을 가로지르는 조각(림)의 side쪽 절반만 축 방향으로 줄여, 바깥 끝이 limit에 오게 한다.
     // 통째로 옮기면 반대쪽 끝이 반대쪽 옆면 밖으로 나가고, 넘친 정점만 잘라 맞추면 테두리 모양이 납작하게 찌그러진다.
     // 조각의 축 방향 가운데를 기준으로 이쪽 절반을 같은 비율로 당기면, 가운데(허브 쪽)와 반대쪽은 그대로 두고 테두리만 들어간다.
-    private static int Squash(Vector3[] moved, Part part, int s, int side, float limit, Vector3 center, Vector3 axle, List<string> notes)
+    // 수정(13일차, 다시): 줄일 조각 목록과 설명(why)을 받는다 — 림과 타이어 옆면 체인 무늬 고리가 한계가 달라 따로 부른다.
+    private static int Squash(Vector3[] moved, Part part, List<int> comps, int side, float limit, Vector3 center, Vector3 axle,
+                              List<string> notes, string why)
     {
-        foreach (int c in part.squash[s])
+        foreach (int c in comps)
         {
             float mid = (part.axialMin[c] + part.axialMax[c]) * 0.5f;
             float outer = Outer(part.axialMin[c], part.axialMax[c], side);
@@ -354,9 +388,9 @@ public static class TractionRearChainLine
                 float target = mid + (along - mid) * k;
                 moved[v] += part.toWheel.inverse.MultiplyVector((target - along) * axle);
             }
-            notes.Add($"'{part.source.name}' 정점 {part.components[c].Count}개(중심면을 가로지르는 림이라 이쪽 절반 폭을 {(1f - k) * 100f:0}% 줄임)");
+            notes.Add($"'{part.source.name}' 정점 {part.components[c].Count}개({why}, {(side > 0 ? "+" : "−")}축 쪽 절반 폭을 {(1f - k) * 100f:0}% 줄임)");
         }
-        return part.squash[s].Count;
+        return comps.Count;
     }
 
     // 추가 생성(13일차, 다시): 옮긴 정점(moved) 중 그 반지름의 타이어 표면보다 바깥에 있는 것을 센다. 타이어 반지름 밖이나
