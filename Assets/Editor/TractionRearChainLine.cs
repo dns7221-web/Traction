@@ -72,8 +72,6 @@ public static class TractionRearChainLine
     private const float HiddenViewAngle = 10f;
     // 추가 생성(13일차, 다시): 바퀴 반지름의 이 비율까지 닿는 가로지르는 조각은 트레드(타이어)로 본다. 림은 반지름의 77%까지라 빠진다.
     private const float TreadOfRadius = 0.95f;
-    // 추가 생성(13일차, 다시): 옆면 체인 무늬 고리에서 지울 바깥 면의 기준(최대 폭 대비). 0.7이면 −13 cm 기준 −9.1 cm보다 바깥.
-    private const float RingCutOfFace = 0.7f;
     // 본체 조각을 "뒷바퀴 둘레 조각"으로 볼 범위(반지름 대비). 요소의 모든 정점이 축에서 이 거리 안에 있어야 한다.
     // 수정: 1.1(가장 가까운 점 기준) → 2.0(가장 먼 점 기준). 엔진까지 이어지는 체인이 1.8배, 본체 몸통은 5배라 그 사이로 잡았다.
     private const float NearWheelOfRadius = 2f;
@@ -343,8 +341,6 @@ public static class TractionRearChainLine
         ExposureStats exposure = new ExposureStats { radiusMin = float.MaxValue };
         // 추가 생성(13일차, 다시): 폭을 줄인 조각 목록(설명).
         List<string> squashNotes = new List<string>();
-        // 추가 생성(13일차, 다시): 바퀴 메시에서 지울 정점(옆면 체인 무늬 고리의 바깥 면). 이 정점을 쓰는 삼각형을 복사본에서 뺀다.
-        bool[] removed = new bool[wheelPart.vertices.Length];
         List<Part> allParts = new List<Part> { wheelPart };
         allParts.AddRange(bodyParts);
         foreach (Part part in allParts)
@@ -369,16 +365,7 @@ public static class TractionRearChainLine
                     // 구멍 가장자리에 테처럼 남아 튀어나와 보였다(사용자 확인 — 바퀴만 빼서 보면 정확히 이 부분). 반대쪽은 그대로 둔다.
                     if (wheelPart.targets[s].Count > 0) ringLimit = faces[s] - side * depth;
                     float ringOuter = Outer(part.axialMin[sidewall], part.axialMax[sidewall], side);
-                    // 추가 생성(13일차, 다시): 스프로킷 쪽에서는 줄이지 않고 체인 링크가 몰린 바깥 면을 지운다. 깊이까지 줄여도 사용자
-                    // 화면에서는 계속 튀어나와 보였다(사용자 판단: "넣는 게 안 되는 것 같으니 지워 버려"). 휠 쪽 가장자리(비드) 쪽
-                    // 안쪽 부분은 남겨 구멍이 뚫리지 않게 한다.
-                    if (wheelPart.targets[s].Count > 0)
-                    {
-                        int cut = MarkRingCut(part, sidewall, side, faces[s], center, axle, ref removed);
-                        squashNotes.Add($"'{part.source.name}' 옆면 체인 무늬 고리의 바깥 면 정점 {cut}개 지움({(side > 0 ? "+" : "−")}축 쪽)");
-                        if (cut > 0) count++;
-                    }
-                    else if ((ringOuter - ringLimit) * side > 0f)
+                    if ((ringOuter - ringLimit) * side > 0f)
                     {
                         count += Squash(moved, part, new List<int> { sidewall }, side, ringLimit, center, axle, squashNotes,
                                         "타이어 옆면 체인 무늬 고리");
@@ -408,8 +395,7 @@ public static class TractionRearChainLine
 
             if (count > 0)
             {
-                // 수정(13일차, 다시): 지울 정점(removed)이 있으면 그 정점을 쓰는 삼각형도 뺀 복사본을 만든다.
-                AssignCopy(part.filter, part.source, moved, part == wheelPart ? removed : null);
+                AssignCopy(part.filter, part.source, moved);
                 report.Add($"'{part.source.name}' 조각 {count}개");
             }
             else
@@ -488,23 +474,6 @@ public static class TractionRearChainLine
             notes.Add($"'{part.source.name}' 정점 {part.components[c].Count}개({why}, {(side > 0 ? "+" : "−")}축 쪽 절반 폭을 {(1f - k) * 100f:0}% 줄임)");
         }
         return comps.Count;
-    }
-
-    // 추가 생성(13일차, 다시): 옆면 체인 무늬 고리에서 side쪽 바깥 면(체인 링크가 몰린 곳)의 정점을 지울 표시를 한다.
-    // 원래 위치 기준으로 축 방향 거리가 최대 폭(face)의 RingCutOfFace를 넘는 정점이다. 이 모델에서 링크는 −13.0~−11.5 cm에
-    // 몰려 있고, 휠 쪽 가장자리로 굽어 들어가는 옆면은 −7.5 cm 안쪽이라 남는다. 지운 정점 수를 돌려준다.
-    private static int MarkRingCut(Part part, int c, int side, float face, Vector3 center, Vector3 axle, ref bool[] removed)
-    {
-        int cut = 0;
-        float threshold = Mathf.Abs(face) * RingCutOfFace;
-        foreach (int v in part.components[c])
-        {
-            float along = Vector3.Dot(part.vertices[v] - center, axle);
-            if (along * side <= threshold) continue;
-            removed[v] = true;
-            cut++;
-        }
-        return cut;
     }
 
     // 추가 생성(13일차, 다시): 옮긴 정점(moved) 중 그 반지름의 타이어 표면보다 바깥에 있는 것을 센다. 타이어 반지름 밖이나
@@ -709,29 +678,11 @@ public static class TractionRearChainLine
 
     // 옮긴 정점으로 원본 복사본을 만들어 저장하고 MeshFilter에 끼운다.
     // 수정(13일차): 복사본 이름 꼬리표 _SprocketInset → _ChainLine.
-    // 수정(13일차, 다시): removed가 있으면 그 정점을 하나라도 쓰는 삼각형을 서브메시마다 뺀다(정점 배열은 그대로 둔다).
-    private static void AssignCopy(MeshFilter filter, Mesh source, Vector3[] vertices, bool[] removed = null)
+    private static void AssignCopy(MeshFilter filter, Mesh source, Vector3[] vertices)
     {
         Mesh copy = Object.Instantiate(source);
         copy.name = source.name + CopySuffix;
         copy.vertices = vertices;
-        if (removed != null)
-        {
-            List<int> kept = new List<int>();
-            for (int sm = 0; sm < copy.subMeshCount; sm++)
-            {
-                int[] tris = copy.GetTriangles(sm);
-                kept.Clear();
-                for (int t = 0; t < tris.Length; t += 3)
-                {
-                    if (removed[tris[t]] || removed[tris[t + 1]] || removed[tris[t + 2]]) continue;
-                    kept.Add(tris[t]);
-                    kept.Add(tris[t + 1]);
-                    kept.Add(tris[t + 2]);
-                }
-                copy.SetTriangles(kept, sm);
-            }
-        }
         copy.RecalculateBounds();
         Mesh asset = SaveMesh(copy, $"{MeshFolder}/{copy.name}.asset");
 
