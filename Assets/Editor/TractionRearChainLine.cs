@@ -311,6 +311,30 @@ public static class TractionRearChainLine
             shifts[s] = need;
         }
 
+        // 3b) 추가 생성(13일차, 다시): 바퀴 메시에서 한쪽에만 있고 트레드 옆면 띠(− 틈) 밖으로 나온 나머지 조각(양쪽 다).
+        // 유니티의 조각 나누기는 위치가 정확히 같아야 묶으므로, 옆면 체인 무늬 고리의 링크 일부가 큰 조각에 붙지 않고 따로 떨어진
+        // 작은 조각으로 남는다. 이것들은 "한쪽에만 있고 가장 넓은 옆면(−13.0 cm)을 넘지 않아" 위의 어느 규칙에도 안 걸려서, 고리를
+        // 줄인 뒤에도 뒤에서 보면 타이어 옆에 톱니 띠로 남았다(Hierarchy에서 바퀴만 숨기면 사라지는 것으로 확인). 띠 안쪽으로 같은 거리만큼 넣는다.
+        float[] linkShifts = new float[2];
+        if (sidewall >= 0)
+        {
+            for (int s = 0; s < 2; s++)
+            {
+                int side = s == 0 ? 1 : -1;
+                float linkLimit = treadFaces[s] - side * clearance;
+                for (int c = 0; c < wheelPart.components.Count; c++)
+                {
+                    if (tireParts.Contains(c) || wheelPart.targets[s].Contains(c) || wheelPart.squash[s].Contains(c)) continue;
+                    bool oneSide = side > 0 ? wheelPart.axialMin[c] > 0f : wheelPart.axialMax[c] < 0f;
+                    if (!oneSide) continue;
+                    float gap = (Outer(wheelPart.axialMin[c], wheelPart.axialMax[c], side) - linkLimit) * side;
+                    if (gap <= 0f) continue;
+                    wheelPart.hoops[s].Add(c);
+                    linkShifts[s] = Mathf.Max(linkShifts[s], gap);
+                }
+            }
+        }
+
         // 4) 옮기기. 거리가 0이면(이미 타이어 폭 안이면) 그 쪽은 건드리지 않는다.
         List<string> report = new List<string>();
         // 추가 생성(13일차, 다시): 옮긴 뒤 타이어 표면 밖에 남은 정점의 최대 폭과 반지름 범위(바퀴 메시 단위).
@@ -345,12 +369,15 @@ public static class TractionRearChainLine
                 }
 
                 // 추가 생성(13일차, 다시): 바퀴를 두른 고리와 볼트를 자기 거리만큼 안쪽으로(2b).
-                if (hoopShifts[s] > 0f && part.hoops[s].Count > 0)
+                // 바퀴 메시에서는 같은 목록에 옆면 체인 무늬 고리에서 떨어진 링크 조각이 들어 있다(3b) — 거리도 그쪽 값을 쓴다.
+                float ownShift = part == wheelPart ? linkShifts[s] : hoopShifts[s];
+                if (ownShift > 0f && part.hoops[s].Count > 0)
                 {
-                    Vector3 hoopDelta = part.toWheel.inverse.MultiplyVector(-side * hoopShifts[s] * axle);
+                    Vector3 hoopDelta = part.toWheel.inverse.MultiplyVector(-side * ownShift * axle);
                     count += Shift(moved, part.components, part.hoops[s], hoopDelta);
-                    float hoopCm = wheelFilter.transform.TransformVector(axle * hoopShifts[s]).magnitude * 100f;
-                    squashNotes.Add($"'{part.source.name}' 조각 {part.hoops[s].Count}개(바퀴를 두른 고리와 볼트, {hoopCm:0.0} cm 안쪽으로)");
+                    float hoopCm = wheelFilter.transform.TransformVector(axle * ownShift).magnitude * 100f;
+                    string what = part == wheelPart ? "옆면 체인 무늬 고리에서 떨어진 조각" : "바퀴를 두른 고리와 볼트";
+                    squashNotes.Add($"'{part.source.name}' 조각 {part.hoops[s].Count}개({what}, {(side > 0 ? "+" : "−")}축 쪽 {hoopCm:0.0} cm 안쪽으로)");
                 }
 
                 if (shifts[s] <= 0f || part.targets[s].Count == 0) continue;
