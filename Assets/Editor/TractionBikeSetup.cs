@@ -345,7 +345,8 @@ public static class TractionBikeSetup
                   $"원본 메시 복구 {restored}개, 스플리터 산출물 제거 {removed}개.");
 
         // 추가 생성(12일차): 위에서 원본 메시로 되돌렸으므로 뒷바퀴 스프로킷 보정을 다시 건다(TractionWheelSprocketInset 주석).
-        TractionWheelSprocketInset.Apply(bike);
+        // 수정(13일차): 보정이 안쪽으로 넣기에서 체인 라인 바깥으로 빼기로 바뀌어 TractionRearChainLine을 부른다(그 파일 주석).
+        TractionRearChainLine.Apply(bike);
     }
 
     // The mesh as imported, taken from the prefab the scene object still instantiates. A split run
