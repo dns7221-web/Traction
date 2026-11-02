@@ -41,9 +41,12 @@ using UnityEngine;
 //
 // 실행: Tools → Traction → Offset Rear Chain Line → 씬 저장. Use Model Parts As Wheels는 원본 메시로 되돌리므로 끝에서 이
 // 보정을 다시 부른다.
+// 수정(13일차): 메뉴에서 뺐다. 이제 Build Rear Wheel Follower(TractionRearWheelFollowerBuilder)가 이 보정을 먼저 부르고, 그 결과에서
+// 체인·고리를 떼어 뒷바퀴를 따라가게 한다. 따라가기 오브젝트가 있을 때 이 보정만 따로 돌리면 그 조각을 한 번 더 옮기게 된다.
 public static class TractionRearChainLine
 {
-    private const string MeshFolder = "Assets/Project/Meshes";
+    // 수정(13일차): private → internal. 따라가기 도구가 같은 폴더에 메시를 저장한다.
+    internal const string MeshFolder = "Assets/Project/Meshes";
     // 수정(13일차): MarginOfRadius(안쪽으로 넣는 깊이, 반지름의 10%)를 없애고 이 값으로 바꿨다.
     // 빼낸 조각과 타이어 표면 사이에 남길 최소 틈(반지름 대비). 0.02면 약 0.6 cm — 맞닿아 깜빡이는 것(z-fighting)은 막고,
     // 체인이 타이어에서 떠 보이지 않을 만큼만 띄운다.
@@ -74,19 +77,7 @@ public static class TractionRearChainLine
         public readonly List<int>[] targets = { new List<int>(), new List<int>() };
     }
 
-    [MenuItem("Tools/Traction/Offset Rear Chain Line")]
-    public static void ApplyToSelection()
-    {
-        GameObject selected = Selection.activeGameObject;
-        TractionBikeController bike = selected != null ? selected.GetComponentInParent<TractionBikeController>() : null;
-        if (bike == null) bike = Object.FindFirstObjectByType<TractionBikeController>();
-        if (bike == null)
-        {
-            Debug.LogError("[Traction] 씬에 바이크(TractionBikeController)가 없다.");
-            return;
-        }
-        Apply(bike);
-    }
+    // 수정(13일차): 메뉴 항목(ApplyToSelection)을 지웠다 — 파일 머리 주석의 이유. 바이크를 찾는 부분은 따라가기 도구의 메뉴로 옮겼다.
 
     // 뒷바퀴 스프로킷과 그 옆 본체 조각을 타이어 밖으로 뺀 복사본으로 바꾼다. 바꿨거나 바꿀 것이 없으면 true.
     internal static bool Apply(TractionBikeController bike)
@@ -395,7 +386,8 @@ public static class TractionRearChainLine
     }
 
     // 이미 보정된 복사본이 끼워져 있으면 원본에서 다시 시작한다. 복사본을 또 옮기면 두 번 옮겨진다.
-    private static Mesh OriginalMesh(MeshFilter filter)
+    // 수정(13일차): private → internal(따라가기 도구가 원본 이름을 얻는 데 쓴다).
+    internal static Mesh OriginalMesh(MeshFilter filter)
     {
         MeshFilter prefabFilter = PrefabUtility.GetCorrespondingObjectFromSource(filter);
         if (prefabFilter != null && prefabFilter.sharedMesh != null) return prefabFilter.sharedMesh;
@@ -404,11 +396,12 @@ public static class TractionRearChainLine
 
     // 추가 생성(13일차): 이 도구(또는 예전 Inset Rear Sprocket)가 끼운 복사본이면 원본 메시로 되돌린다.
     // 프리팹 인스턴스면 오버라이드 자체를 지워서, 씬 파일에 원본과 같은 값의 오버라이드가 남지 않게 한다.
-    private static void RestoreOriginal(MeshFilter filter)
+    // anyCopy가 true면 이름 꼬리표를 보지 않고 되돌린다(따라가기 도구가 나눠 둔 _Body 메시를 되돌릴 때).
+    internal static void RestoreOriginal(MeshFilter filter, bool anyCopy = false)
     {
         Mesh current = filter.sharedMesh;
         if (current == null) return;
-        if (!current.name.EndsWith(CopySuffix) && !current.name.EndsWith(OldCopySuffix)) return;
+        if (!anyCopy && !current.name.EndsWith(CopySuffix) && !current.name.EndsWith(OldCopySuffix)) return;
 
         SerializedObject so = new SerializedObject(filter);
         SerializedProperty mesh = so.FindProperty("m_Mesh");
@@ -446,7 +439,8 @@ public static class TractionRearChainLine
     }
 
     // 바퀴 휠 콜라이더를 따라가는 모델 부품(TractionWheelVisual)의 MeshFilter. wheel 필드가 private이라 SerializedObject로 읽는다.
-    private static MeshFilter FindVisualFilter(TractionBikeController bike, WheelCollider wheel)
+    // 수정(13일차): private → internal(따라가기 도구도 뒷바퀴 부품을 찾는다).
+    internal static MeshFilter FindVisualFilter(TractionBikeController bike, WheelCollider wheel)
     {
         if (wheel == null) return null;
         foreach (TractionWheelVisual visual in bike.GetComponentsInChildren<TractionWheelVisual>(true))
@@ -460,7 +454,8 @@ public static class TractionRearChainLine
     // 삼각형으로 이어진 정점끼리 묶어 연결 요소를 만든다(유니온-파인드).
     // 위치가 같은 정점도 하나로 묶는다. UV 이음매나 노멀이 갈라지는 곳은 같은 점이 정점 두 개로 나뉘어 있어서,
     // 삼각형만 보면 고리 하나가 여러 조각으로 쪼개진다.
-    private static List<List<int>> FindComponents(Vector3[] vertices, int[] triangles)
+    // 수정(13일차): private → internal(따라가기 도구가 같은 기준으로 조각을 나눈다).
+    internal static List<List<int>> FindComponents(Vector3[] vertices, int[] triangles)
     {
         int[] parent = new int[vertices.Length];
         for (int i = 0; i < parent.Length; i++) parent[i] = i;
@@ -501,7 +496,8 @@ public static class TractionRearChainLine
 
     // 같은 경로에 이미 있으면 내용만 덮어쓴다. 지우고 다시 만들면 그 에셋을 가리키던 MeshFilter 참조가 끊긴다
     // (TractionWheelMeshSplitter.SaveMesh와 같은 이유).
-    private static Mesh SaveMesh(Mesh mesh, string path)
+    // 수정(13일차): private → internal(따라가기 도구가 나눈 메시를 같은 방식으로 저장한다).
+    internal static Mesh SaveMesh(Mesh mesh, string path)
     {
         if (!AssetDatabase.IsValidFolder(MeshFolder)) AssetDatabase.CreateFolder("Assets/Project", "Meshes");
 
