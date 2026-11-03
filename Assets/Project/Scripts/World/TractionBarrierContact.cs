@@ -23,7 +23,8 @@ public class TractionBarrierContact : MonoBehaviour
         public float normalY;
         // 이번 스텝의 충격량 합(N·s). 스치면 작고, 부딪치면 크다.
         public float impulse;
-        // 차체가 접촉점 쪽(벽 쪽)으로 움직이는 수평 속도(m/s). + = 벽으로 파고드는 중, − = 벽에서 멀어지는 중.
+        // 차체가 벽면에 수직으로(벽 쪽으로) 움직이는 수평 속도(m/s). + = 벽으로 파고드는 중, − = 벽에서 멀어지는 중.
+        // 벽을 따라 달리는 속도는 들어가지 않는다(Collect의 수정 주석).
         public float pushSpeed;
     }
 
@@ -63,9 +64,20 @@ public class TractionBarrierContact : MonoBehaviour
         ContactPoint contact = collision.GetContact(0);
         current.part = contact.thisCollider != null ? contact.thisCollider.name : "";
         current.normalY = Mathf.Abs(contact.normal.y);
-        // 벽 쪽 = 무게중심에서 접촉점으로 가는 수평 방향. 법선의 부호 규약(어느 쪽을 향하나)에 기대지 않으려고 접촉점으로 잡는다.
-        Vector3 toWall = Vector3.ProjectOnPlane(contact.point - body.worldCenterOfMass, Vector3.up);
-        current.pushSpeed = toWall.sqrMagnitude > 0.0001f ? Vector3.Dot(body.linearVelocity, toWall.normalized) : 0f;
+        // 수정(14일차): 처음에는 "무게중심에서 접촉점으로 가는 방향"을 벽 쪽으로 삼았는데, 차체 앞뒤 끝이 닿으면 그 방향에
+        // 진행 방향이 섞여 달리는 속도가 그대로 찍혔다(첫 기록에서 ±28 m/s). 이제 접촉 법선의 수평 성분을 쓰고,
+        // 부호만 "벽에서 바이크 쪽"이 되도록 무게중심 위치로 맞춘다 — 법선의 부호 규약에 기대지 않기 위해서다.
+        Vector3 fromWall = Vector3.ProjectOnPlane(contact.normal, Vector3.up);
+        if (fromWall.sqrMagnitude > 0.0001f)
+        {
+            fromWall.Normalize();
+            if (Vector3.Dot(fromWall, body.worldCenterOfMass - contact.point) < 0f) fromWall = -fromWall;
+            current.pushSpeed = -Vector3.Dot(body.linearVelocity, fromWall);
+        }
+        else
+        {
+            current.pushSpeed = 0f;
+        }
     }
 
     // 지난 물리 스텝 동안 모은 접촉을 넘기고 비운다. 측정 도구가 WaitForFixedUpdate 뒤(그 스텝의 충돌 콜백이 다 온 뒤)에 부른다.

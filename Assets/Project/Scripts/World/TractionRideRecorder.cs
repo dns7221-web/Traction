@@ -167,6 +167,9 @@ public class TractionRideRecorder : MonoBehaviour
             }
 
             // --- 사고(완주 테스트와 같은 기준). 사람이 직접 리스폰하므로 처음 생긴 스텝에만 남긴다 ---
+            // 수정(14일차): 리스폰 없이 스스로 일어나도 다음 넘어짐을 셀 수 있게 표시를 푼다. 처음에는 리스폰에서만 풀어서,
+            // 넘어졌다 일어난 뒤 다시 넘어지면 기록에서 빠졌다.
+            if (balance != null && !balance.HasGivenUp) fallen = false;
             if (balance != null && balance.HasGivenUp && !fallen)
             {
                 fallen = true;

@@ -299,7 +299,10 @@ public class TractionBikeController : MonoBehaviour
 
     private void ReleaseDriftBoost()
     {
-        if (driftCharge >= driftMinChargeToBoost)
+        // 수정(14일차): 바퀴가 땅에 닿아 있을 때만 터뜨린다. 충전은 접지 중에만 되지만 발사는 조건이 없어서, 벽에 부딪혀
+        // 옆으로 누운 채(린 70~128°, 두 바퀴 공중) 미끄러지다 Shift를 떼면 부스트가 터졌다 — 직접 주행 기록에서 5번,
+        // 한 번에 23~51 km/h씩 누운 바이크를 벽을 따라 다시 밀어 붙였다. 쌓인 게이지는 아래에서 그대로 비운다.
+        if (driftCharge >= driftMinChargeToBoost && IsGrounded)
         {
             // 추가 생성: 부스트 방향을 수평면에 투영한다. transform.forward는 차체가 향한 방향이라
             // 노즈가 들려 있으면 Y 성분이 섞이는데, 14 m/s 임펄스는 10도만 들려도 2.4 m/s가 위로
