@@ -60,6 +60,10 @@ public static class TractionRiderFitReport
             text.AppendLine($"[{ik.name}] 가중치 {ik.weight:0.00} | {d.tip.name} → {d.target.name}: {tipToTarget * 100f:0.0} cm | " +
                             $"닿는 비율 {reach * 100f:0}% (팔·다리 길이 {limb:0.000} m) | 소켓→바이크 메시 {socketToMesh * 100f:0.0} cm | " +
                             $"{d.tip.name}→바이크 메시 {tipToMesh * 100f:0.0} cm");
+            // 루트(어깨·엉덩이)에서 소켓까지를 바이크 축(오른쪽·위·앞)으로 나눠 본다. 모자란 거리가 위쪽인지 앞쪽인지에 따라
+            // 고치는 방법(상체를 세우기 / 앞으로 숙이기 / 소켓을 봉 안쪽으로)이 갈린다.
+            Vector3 toTarget = bike.transform.InverseTransformVector(d.target.position - d.root.position);
+            text.AppendLine($"    {d.root.name}→소켓(바이크 축): 오른쪽 {toTarget.x * 100f:0} cm, 위 {toTarget.y * 100f:0} cm, 앞 {toTarget.z * 100f:0} cm");
             // 손이면 손바닥 가운데(중지 첫마디)도 본다. 손목이 소켓에 있어도 손바닥이 봉에서 떠 있으면 "안 잡은" 것으로 보인다.
             Transform middle = FindChildContaining(d.tip, "Middle");
             if (middle != null)
@@ -67,6 +71,39 @@ public static class TractionRiderFitReport
                 float palmToMesh = Mathf.Sqrt(NearestSqr(bikePoints, middle.position));
                 text.AppendLine($"    손바닥({middle.name})→바이크 메시 {palmToMesh * 100f:0.0} cm");
             }
+        }
+
+        // 상체 기울기: 엉덩이→목 방향이 바이크 위축에서 앞으로 몇 도 숙었나. 모캡이 스포츠 바이크(앞으로 숙인 자세)용이면
+        // 높은 핸들까지 어깨가 못 올라간다.
+        if (animator != null && animator.isHuman)
+        {
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+            if (hips != null && neck != null)
+            {
+                Vector3 spine = bike.transform.InverseTransformVector(neck.position - hips.position);
+                float pitch = Mathf.Atan2(spine.z, spine.y) * Mathf.Rad2Deg;
+                text.AppendLine($"상체(엉덩이→목) 길이 {spine.magnitude:0.000} m, 앞으로 숙인 각 {pitch:0.0}°");
+            }
+        }
+
+        // 발판 후보: 안장보다 25 cm 넘게 낮고 좌우로 가장 바깥에 있는 바이크 정점들(앞뒤 위치별). 실제 발판·포워드 컨트롤을 찾는다.
+        Transform seat = bike.SeatAnchor;
+        text.AppendLine("발판 후보(안장 기준, 앞뒤 10 cm 구간마다 좌우로 가장 바깥 정점):");
+        Dictionary<int, Vector3> widest = new Dictionary<int, Vector3>();
+        foreach (Vector3 p in bikePoints)
+        {
+            Vector3 local = seat.InverseTransformPoint(p);
+            if (local.y > -0.25f || local.y < -0.75f) continue;
+            int slot = Mathf.FloorToInt(local.z / 0.1f);
+            if (!widest.TryGetValue(slot, out Vector3 best) || Mathf.Abs(local.x) > Mathf.Abs(best.x)) widest[slot] = local;
+        }
+        List<int> slots = new List<int>(widest.Keys);
+        slots.Sort();
+        foreach (int s in slots)
+        {
+            Vector3 p = widest[s];
+            text.AppendLine($"    앞 {p.z * 100f:0} cm: 바깥 {Mathf.Abs(p.x) * 100f:0} cm, 높이 {p.y * 100f:0} cm");
         }
 
         TractionRiderHandGrip grip = Object.FindFirstObjectByType<TractionRiderHandGrip>();
