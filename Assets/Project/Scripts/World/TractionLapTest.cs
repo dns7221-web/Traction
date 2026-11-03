@@ -26,6 +26,10 @@ using UnityEngine;
 // (2) 벽 접근·사고가 시작되면 직전 preTriggerSeconds초를 거슬러 올라가 같이 남기고, 벽에 붙어 있는 동안 계속 남긴다.
 // 요약은 실행할 때마다 Logs/LapTestHistory.txt에 쌓인다. LapTest.txt는 마지막 실행만 남아서, 11일차 첫 실행
 // 결과는 에디터 로그에만 남아 있었다.
+//
+// 수정(14일차): 상세 기록(행 만들기·직전 몇 초 큐·바퀴 칸)과 그것이 쓰는 트랙 좌표를 TractionRideTrace로 옮겼다.
+// 직접 주행 기록기(TractionRideRecorder)도 같은 기록을 남겨야 해서다. 차체가 울타리에 실제로 닿은 것(TractionBarrierContact)도
+// 같은 기록에 칸으로 들어간다.
 public class TractionLapTest : MonoBehaviour
 {
     private const string SessionKey = "Traction.LapTest.Pending";
@@ -79,6 +83,7 @@ public class TractionLapTest : MonoBehaviour
     private Rigidbody body;
 
     // 중심선 샘플별 누적 거리·코너 반경·계획 속도. 레이스 디렉터와 같은 SampleCenterline()을 쓰므로 거리 좌표가 같다.
+    // 수정(14일차): 누적 거리·반경·전체 길이는 상세 기록(trace)이 만든 배열을 그대로 가리킨다. 계획과 기록이 같은 거리 좌표를 쓴다.
     private float[] cumulative;
     private float[] radius;
     private float[] planNormal;
@@ -88,14 +93,11 @@ public class TractionLapTest : MonoBehaviour
     // 울타리 위치(중심선에서 m). TractionTrackBarrier가 RunoffEdge + 0.5 m에 세운다.
     private float barrierLine;
 
-    // 추가 생성: 상세 기록용. 중심선 점 목록(좌우 부호를 가르는 데 쓴다)과 샘플별 코너 방향(+1 좌 / −1 우).
-    private List<Vector3> centerline;
-    private float[] turnSign;
-    private readonly StringBuilder trace = new StringBuilder();
-    // 아직 파일에 쓰지 않은 최근 행들. 벽 접근·사고가 시작되면 이것부터 쏟아서 "직전에 무슨 일이 있었나"를 남긴다.
-    // 매 스텝 전부 쓰면 6랩에 7만 줄 가까이 되어 정작 봐야 할 곳을 찾기 어려워서, 평소에는 이 큐에만 잠깐 들고 있는다.
-    private readonly Queue<string> preTrigger = new Queue<string>();
-    private int preTriggerCapacity;
+    // 추가 생성: 상세 기록용.
+    // 수정(14일차): 중심선 점 목록·코너 방향·기록 버퍼·직전 몇 초 큐를 TractionRideTrace로 옮겼다(파일 머리 주석).
+    private TractionRideTrace trace;
+    // 추가 생성(14일차): 차체의 울타리 접촉을 스텝마다 받아 오는 컴포넌트. 실행할 때 바이크에 붙인다.
+    private TractionBarrierContact contact;
     // 파일 이름에 넣는 실행 시각. 여러 번 돌려도 상세 기록이 서로 덮어쓰지 않게 한다.
     private string runStamp;
 
@@ -144,13 +146,12 @@ public class TractionLapTest : MonoBehaviour
 
         BuildPlan();
 
-        // 추가 생성: 상세 기록 준비. 열 이름은 PhysicsProbe.csv처럼 영문 snake_case로 둔다.
-        // 부호는 전부 "+ = 왼쪽"이다(corner_r, offset_m, lean_deg, yaw_dps, slip_deg, heading_deg). corner_r 0은 직선.
+        // 추가 생성: 상세 기록 준비.
+        // 수정(14일차): 열 이름과 부호 규약은 TractionRideTrace 생성자로 옮겼다(기록 자체는 BuildPlan에서 만든다).
         runStamp = System.DateTime.Now.ToString("yyyyMMdd_HHmmss");
-        preTriggerCapacity = Mathf.CeilToInt(preTriggerSeconds / Time.fixedDeltaTime);
-        trace.AppendLine("lap,drift,t_s,dist_m,corner_r,kmh,offset_m,lean_deg,yaw_dps,slip_deg,heading_deg,vy_ms,steer,throttle,brake," +
-                         "front_grounded,front_collider,front_normal_y,front_load_n,front_side_slip," +
-                         "rear_grounded,rear_collider,rear_normal_y,rear_load_n,rear_side_slip,event");
+        // 추가 생성(14일차): 울타리 접촉 수집. 측정할 때만 붙이므로 씬의 바이크에는 없다.
+        contact = bike.GetComponent<TractionBarrierContact>();
+        if (contact == null) contact = bike.gameObject.AddComponent<TractionBarrierContact>();
 
         // 레이스 디렉터가 스타트 라인 배치와 자동 탑승을 끝낼 때까지 기다린다(그쪽 Start가 한 프레임 쉬고 태운다).
         yield return new WaitForSeconds(1.5f);
@@ -191,6 +192,8 @@ public class TractionLapTest : MonoBehaviour
 
                 float speed = bike.ForwardSpeed;
                 Drive(d, speed, driftLap);
+                // 추가 생성(14일차): 지난 물리 스텝의 울타리 접촉. 기록하지 않는 스텝에도 비워 둬야 다음 스텝에 섞이지 않는다.
+                TractionBarrierContact.Step wallHit = contact.Consume();
 
                 // --- 기록 ---
                 float offset = director.DistanceFromCenter;
@@ -244,7 +247,10 @@ public class TractionLapTest : MonoBehaviour
 
                 // 추가 생성: 상세 기록. 사고가 나면 바로 아래에서 리스폰해 바이크가 옮겨지므로 그 전에 남긴다.
                 if (incident != null) traceEvent = traceEvent == null ? $"사고:{incident}" : $"{traceEvent}/사고:{incident}";
-                Trace(lap, driftLap, Time.time - lapStart, d, speed, offset, wallNow, traceEvent);
+                // 수정(14일차): TractionRideTrace.Record로 바꿨다. 조향·스로틀·브레이크는 자동 주행 값을 넘기고(예전과 같다),
+                // 울타리에 실제로 닿은 스텝도 벽 근처와 똑같이 남긴다.
+                trace.Record(lap, driftLap, Time.time - lapStart, d, speed, offset, wallNow || wallHit.touching,
+                             bike.AutopilotSteer, bike.AutopilotThrottle, bike.AutopilotBrake, wallHit, traceEvent);
 
                 if (incident != null)
                 {
@@ -323,28 +329,15 @@ public class TractionLapTest : MonoBehaviour
     }
 
     // 중심선 누적 거리·코너 반경·두 가지 속도 계획을 만든다.
+    // 수정(14일차): 중심선 샘플·누적 거리·반경과 코너 방향(turnSign)은 TractionRideTrace 생성자가 만든다. 여기서는 그 배열을
+    // 받아 속도 계획만 세운다 — 기록과 계획이 같은 거리 좌표를 쓰게 하려는 것이다.
     private void BuildPlan()
     {
-        List<Vector3> line = track.SampleCenterline();
-        int n = line.Count;
-        cumulative = new float[n];
-        radius = new float[n];
-        for (int i = 1; i < n; i++) cumulative[i] = cumulative[i - 1] + Vector3.Distance(line[i - 1], line[i]);
-        total = cumulative[n - 1] + Vector3.Distance(line[n - 1], line[0]);
-        for (int i = 0; i < n; i++) radius[i] = track.RadiusAt(line, i);
-
-        // 추가 생성: 상세 기록이 "어느 쪽 코너에서 어느 쪽 벽으로 밀렸나"를 가르는 데 쓴다.
-        // 반경과 같은 8 m 현으로 앞뒤 방향을 비교한다. 직선에서는 부호가 의미 없지만, Trace는 반경 400 m 미만일 때만 이 값을 쓴다.
-        centerline = line;
-        turnSign = new float[n];
-        int k = Mathf.Max(1, Mathf.RoundToInt(8f / Mathf.Max(0.01f, total / n)));
-        for (int i = 0; i < n; i++)
-        {
-            Vector3 a = line[i] - line[(i - k + n) % n];
-            Vector3 b = line[(i + k) % n] - line[i];
-            // 유니티(왼손 좌표계)에서 Cross(a, b).y는 좌회전일 때 음수다. 부호를 뒤집어 +좌 / −우로 맞춘다.
-            turnSign[i] = -Mathf.Sign(Vector3.Cross(a, b).y);
-        }
+        trace = new TractionRideTrace(track, bike, traceRanges, preTriggerSeconds);
+        List<Vector3> line = trace.Centerline;
+        cumulative = trace.Cumulative;
+        radius = trace.Radius;
+        total = trace.Total;
 
         planNormal = SpeedPlan(line, bike.MaxCorneringLean);
         planDrift = SpeedPlan(line, bike.DriftLeanLimit);
@@ -375,26 +368,12 @@ public class TractionLapTest : MonoBehaviour
         return v;
     }
 
-    private int IndexAt(float distance)
-    {
-        float d = Mathf.Repeat(distance, Mathf.Max(0.01f, total));
-        int index = System.Array.BinarySearch(cumulative, d);
-        if (index < 0) index = Mathf.Min(~index, cumulative.Length - 1);
-        return index;
-    }
+    // 수정(14일차): 본문을 TractionRideTrace로 옮겼다. 직접 주행 기록기도 같은 거리 → 샘플 변환을 쓴다.
+    private int IndexAt(float distance) => trace.IndexAt(distance);
 
     // 사고 위치를 사람이 찾을 수 있게: 중심선 거리 + 그 지점의 코너 반경 + 걸쳐 있는 피처.
-    private string Describe(float distance)
-    {
-        float r = radius[IndexAt(distance)];
-        string where = $"{distance:0} m";
-        where += r < 400f ? $", 코너 r={r:0} m" : ", 직선";
-        foreach (TractionTrackFeature f in track.Features)
-        {
-            if (distance >= f.startDistance - 20f && distance <= f.EndDistance + 20f) where += $", {f.kind} 구간";
-        }
-        return where;
-    }
+    // 수정(14일차): 본문을 TractionRideTrace로 옮겼다. 직접 주행 기록의 요약 줄도 같은 형식으로 위치를 적는다.
+    private string Describe(float distance) => trace.Describe(distance);
 
     // 추가 생성: 벽 접근 한 번을 한 줄로. 위치는 접근이 시작된 지점 — 밀려 나가기 시작한 코너를 찾으려는 것이다.
     private void LogWallApproach(int lap, float start, float entryKmh, float peakOffset, float peakLean, bool drift)
@@ -403,71 +382,8 @@ public class TractionLapTest : MonoBehaviour
              $"최대 린 {peakLean:0.0}°{(drift ? ", 드리프트 중" : "")})");
     }
 
-    // 추가 생성: 물리 스텝 하나의 상태를 CSV 한 줄로 만들어 남기거나 잠깐 들고 있는다.
-    // 부호는 전부 "+ = 왼쪽"으로 맞췄다. 그래야 "좌코너(corner_r > 0)에서 오른쪽 벽(offset_m < 0) = 바깥으로 밀렸다"를
-    // 부호만 보고 읽을 수 있다.
-    // 쓰는 때: 기록 구간 안 / 벽에 붙어 있는 동안 / 이벤트(벽 접근 시작·끝, 사고)가 있는 스텝. 그 밖의 스텝은 preTrigger에
-    // 넣어 두었다가 다음에 쓸 때 먼저 쏟아낸다 — 벽 접근 직전 몇 초가 같이 남는다. 한 번 쓴 행은 큐에 들어가지 않으므로
-    // 같은 행이 두 번 남지 않는다.
-    // 매 스텝 문자열을 만들어 GC 할당이 생기지만, 실제 게임이 아니라 측정 중에만 붙는 도구라 읽기 쉬운 쪽을 택했다.
-    private void Trace(int lap, bool driftLap, float lapTime, float distance, float speed, float offset, bool wallNow, string traceEvent)
-    {
-        int i = IndexAt(distance);
-        Vector3 tangent = centerline[(i + 1) % centerline.Count] - centerline[i];
-        tangent.y = 0f;
-        // 왼손 좌표계에서 Cross(진행 방향, 위) = 왼쪽. 크기는 레이스 디렉터 값을 그대로 쓰고 좌우 부호만 붙인다 —
-        // 요약 줄의 "중심선에서 최대 15.8 m"와 같은 숫자로 맞추려는 것이다.
-        Vector3 left = Vector3.Cross(tangent, Vector3.up);
-        float side = Vector3.Dot(body.position - centerline[i], left) >= 0f ? 1f : -1f;
-
-        Vector3 forward = Vector3.ProjectOnPlane(bike.transform.forward, Vector3.up);
-        Vector3 velocity = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up);
-        // Vector3.SignedAngle은 위에서 봐서 시계 방향(오른쪽)이 양수라서 뒤집는다.
-        // slip = 차체가 향한 방향과 실제로 움직이는 방향의 차이(옆으로 미끄러지는 정도),
-        // heading = 트랙 진행 방향과 차체가 향한 방향의 차이(착지 직후 틀어져 있는지).
-        float slip = velocity.magnitude > 1f ? -Vector3.SignedAngle(forward, velocity, Vector3.up) : 0f;
-        float heading = tangent.sqrMagnitude > 0.0001f ? -Vector3.SignedAngle(tangent, forward, Vector3.up) : 0f;
-        // 각속도의 +Y도 위에서 봐서 시계 방향이라 뒤집는다.
-        float yawRate = -body.angularVelocity.y * Mathf.Rad2Deg;
-        float corner = radius[i] < 400f ? turnSign[i] * radius[i] : 0f;
-        float lean = balance != null ? balance.LeanAngle : 0f;
-
-        string row = $"{lap},{(driftLap ? 1 : 0)},{lapTime:0.00},{distance:0.0},{corner:0},{speed * 3.6f:0.0},{side * offset:0.00}," +
-                     $"{lean:0.0},{yawRate:0.0},{slip:0.0},{heading:0.0},{body.linearVelocity.y:0.00}," +
-                     $"{bike.AutopilotSteer:0.00},{bike.AutopilotThrottle:0.00},{bike.AutopilotBrake:0.00}," +
-                     $"{WheelColumns(bike.FrontWheel)},{WheelColumns(bike.RearWheel)},{traceEvent}";
-
-        bool inRange = false;
-        foreach (Vector2 range in traceRanges)
-        {
-            if (distance >= range.x && distance <= range.y)
-            {
-                inRange = true;
-                break;
-            }
-        }
-
-        if (inRange || wallNow || traceEvent != null)
-        {
-            while (preTrigger.Count > 0) trace.AppendLine(preTrigger.Dequeue());
-            trace.AppendLine(row);
-        }
-        else
-        {
-            preTrigger.Enqueue(row);
-            while (preTrigger.Count > preTriggerCapacity) preTrigger.Dequeue();
-        }
-    }
-
-    // 추가 생성: 바퀴 하나의 접지 상태 5칸(접지 여부, 밟은 콜라이더, 접촉 법선 Y, 하중, 옆 슬립).
-    // 바퀴가 울타리를 밟고 있으면 콜라이더 이름이 TrackBarrier로, 법선 Y가 0에 가깝게(세워진 옆면) 찍힌다 —
-    // "휠 콜라이더가 울타리를 땅으로 읽는다"는 가설을 직접 확인하는 칸이다. 이름의 쉼표는 CSV 칸이 밀리지 않게 지운다.
-    private static string WheelColumns(WheelCollider wheel)
-    {
-        if (wheel == null || !wheel.GetGroundHit(out WheelHit hit)) return "0,,,,";
-        string name = hit.collider != null ? hit.collider.name.Replace(',', ' ') : "";
-        return $"1,{name},{hit.normal.y:0.00},{hit.force:0},{hit.sidewaysSlip:0.00}";
-    }
+    // 수정(14일차): 물리 스텝 하나를 CSV 한 줄로 남기던 Trace와 바퀴 접지 5칸(WheelColumns)은 주석까지 그대로
+    // TractionRideTrace.Record / WheelColumns로 옮겼다. 직접 주행 기록기와 같은 코드를 쓰려는 것이다.
 
     private void Line(string text)
     {
@@ -499,7 +415,7 @@ public class TractionLapTest : MonoBehaviour
         {
             string logs = Path.GetDirectoryName(path);
             string tracePath = Path.Combine(logs, $"LapTrace_{runStamp}.csv");
-            File.WriteAllText(tracePath, trace.ToString(), new UTF8Encoding(true));
+            trace.Save(tracePath); // 수정(14일차): 기록 버퍼가 TractionRideTrace로 옮겨 갔다.
             File.AppendAllText(Path.Combine(logs, "LapTestHistory.txt"),
                 $"=== {runStamp} (상세 기록: LapTrace_{runStamp}.csv) ==={System.Environment.NewLine}{report}{System.Environment.NewLine}",
                 new UTF8Encoding(true));

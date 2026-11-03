@@ -120,6 +120,8 @@ public class TractionBikeController : MonoBehaviour
     private float driftCharge;
     // 추가 생성: 사운드(TractionBikeAudio)가 읽는다. FixedUpdate 지역 변수로만 두면 밖에서 볼 수 없다.
     private float throttleInput;
+    // 추가 생성(14일차): 직접 주행 기록기(TractionRideRecorder)가 읽는다. 스로틀과 같은 이유로 지역 변수에서 꺼냈다.
+    private float brakeInput;
 
     // Whether this bike is the thing the player is currently driving. Off by default: a parked bike
     // that still reads the keyboard would be steered and throttled while the player is walking
@@ -187,6 +189,10 @@ public class TractionBikeController : MonoBehaviour
     // 있으면 물리 쪽 상한을 바꿨을 때 조용히 어긋난다 — 숫자의 주인은 한 곳이어야 한다.
     public float ThrottleInput => throttleInput;
     public float MaxSpeed => maxSpeed;
+    // 추가 생성(14일차): 이번에 실제로 들어간 조향(−1 왼쪽 ~ +1 오른쪽)과 제동(0~1). 자동 주행 중이면 자동 주행 값이다.
+    // 직접 주행 기록이 "벽에 붙은 동안 사람이 어느 쪽으로 꺾고 있었나"를 남기려고 둔다 — AutopilotSteer는 사람이 탈 때 0이다.
+    public float SteerInput => steerInput;
+    public float BrakeInput => brakeInput;
 
     // Read by TractionBikeBalance to work out how far the bike should be leaning for the corner it
     // is currently taking, and by the debug overlay.
@@ -344,6 +350,7 @@ public class TractionBikeController : MonoBehaviour
         }
 
         throttleInput = throttle;
+        brakeInput = brake; // 추가 생성(14일차)
 
         ApplyAerodynamicDrag();
 

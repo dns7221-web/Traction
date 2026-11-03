@@ -15,4 +15,18 @@ public static class TractionLapTestMenu
         }
         TractionLapTest.RequestRun();
     }
+
+    // 추가 생성(14일차): 직접 주행 기록(TractionRideRecorder). 누르면 Play에 들어가고 기록기가 스스로 붙는다. 평소처럼 타다가
+    // Play를 끄면 Logs/RideTrace_<시각>.csv와 Logs/RideHistory.txt에 남는다. 자동 주행으로는 재현되지 않는
+    // "사람이 탈 때만 생기는 일"(울타리에 붙음)을 같은 형식의 기록으로 보려는 것이다.
+    [MenuItem("Tools/Traction/Record Manual Ride")]
+    public static void RecordManualRide()
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Record Manual Ride", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionRideRecorder.RequestRun();
+    }
 }
