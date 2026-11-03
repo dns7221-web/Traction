@@ -98,6 +98,8 @@ public class TractionLapTest : MonoBehaviour
     private TractionRideTrace trace;
     // 추가 생성(14일차): 차체의 울타리 접촉을 스텝마다 받아 오는 컴포넌트. 실행할 때 바이크에 붙인다.
     private TractionBarrierContact contact;
+    // 추가 생성(14일차): 사고 연출·자동 복귀(레이스 디렉터가 붙인다). 있으면 사고 뒤 복귀를 그쪽에 맡긴다 — 둘 다 리스폰하면 두 번 옮겨진다.
+    private TractionCrashSequence crash;
     // 파일 이름에 넣는 실행 시각. 여러 번 돌려도 상세 기록이 서로 덮어쓰지 않게 한다.
     private string runStamp;
 
@@ -152,6 +154,7 @@ public class TractionLapTest : MonoBehaviour
         // 추가 생성(14일차): 울타리 접촉 수집. 측정할 때만 붙이므로 씬의 바이크에는 없다.
         contact = bike.GetComponent<TractionBarrierContact>();
         if (contact == null) contact = bike.gameObject.AddComponent<TractionBarrierContact>();
+        crash = director.GetComponent<TractionCrashSequence>(); // 추가 생성(14일차)
 
         // 레이스 디렉터가 스타트 라인 배치와 자동 탑승을 끝낼 때까지 기다린다(그쪽 Start가 한 프레임 쉬고 태운다).
         yield return new WaitForSeconds(1.5f);
@@ -236,7 +239,9 @@ public class TractionLapTest : MonoBehaviour
 
                 // --- 사고 판정 ---
                 string incident = null;
-                if (balance != null && balance.HasGivenUp) incident = "넘어짐";
+                // 추가 생성(14일차): 울타리에 세게 박아 사고 연출이 시작된 것(넘어지지 않아도 사고다).
+                if (crash != null && crash.IsCrashing) incident = $"사고 연출({crash.LastReason})";
+                else if (balance != null && balance.HasGivenUp) incident = "넘어짐";
                 // 울타리는 위쪽이 바깥으로 10도 기울어 있어 꼭대기가 0.44 m 더 나가 있다. 그보다 더 멀면 넘어간 것이다.
                 else if (offset > barrierLine + 1.5f) incident = "울타리 넘음";
                 else
@@ -259,7 +264,10 @@ public class TractionLapTest : MonoBehaviour
                     // 추가 생성: 벽에 붙은 채 사고가 나면 리스폰으로 접근 기록이 끊기므로 먼저 남긴다.
                     if (nearWall) LogWallApproach(lap, wallStart, wallEntryKmh, wallPeakOffset, wallPeakLean, wallDrift);
                     Line($"사고: {lap}랩 {incident} @ {Describe(d)} (속도 {speed * 3.6f:0} km/h, 중심선에서 {offset:0.0} m)");
-                    yield return Recover(incident == "넘어짐");
+                    // 수정(14일차): 사고 연출이 맡는 사고(벽 충돌, 넘어짐)는 연출이 리스폰할 때까지 기다린다. 나머지는 예전처럼 직접 되돌린다.
+                    bool crashHandles = crash != null && (crash.IsCrashing || (crash.HandlesFalls && incident == "넘어짐"));
+                    if (crashHandles) yield return WaitForCrash();
+                    else yield return Recover(incident == "넘어짐");
                     slowTime = 0f;
                     nearWall = false;
                 }
@@ -325,6 +333,22 @@ public class TractionLapTest : MonoBehaviour
         if (fell) yield return new WaitForSeconds(1f);
         director.Respawn();
         // 리스폰 직후 한 스텝은 레이스 디렉터의 최근접 지점이 비어 있다(-1). 다음 스텝부터 거리를 읽는다.
+        yield return new WaitForFixedUpdate();
+    }
+
+    // 추가 생성(14일차): 사고 연출이 시작해서 끝날(리스폰할) 때까지 기다린다. 자동 주행 입력은 꺼 둔다.
+    // 넘어짐은 같은 물리 스텝에 연출이 아직 시작 전일 수 있어서 시작부터 기다린다. 10초(게임 시간) 안에 끝나지 않으면
+    // (예: 플레이어가 타고 있지 않아 연출이 안 붙음) 예전처럼 직접 되돌린다.
+    private IEnumerator WaitForCrash()
+    {
+        bike.AutopilotThrottle = 0f;
+        bike.AutopilotBrake = 0f;
+        bike.AutopilotDrift = false;
+        float limit = Time.time + 10f;
+        while (!crash.IsCrashing && Time.time < limit) yield return new WaitForFixedUpdate();
+        while (crash.IsCrashing && Time.time < limit) yield return new WaitForFixedUpdate();
+        if (Time.time >= limit) yield return Recover(true);
+        // 리스폰 직후 한 스텝은 레이스 디렉터의 최근접 지점이 비어 있다(Recover와 같은 이유).
         yield return new WaitForFixedUpdate();
     }
 

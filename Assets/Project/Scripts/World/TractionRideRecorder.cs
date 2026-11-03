@@ -38,6 +38,8 @@ public class TractionRideRecorder : MonoBehaviour
     private Rigidbody body;
     private TractionBarrierContact contact;
     private TractionRideTrace trace;
+    // 추가 생성(14일차): 사고 연출(레이스 디렉터가 붙인다). 연출이 시작되면 사고로 한 줄 남긴다.
+    private TractionCrashSequence crash;
 
     // 울타리 위치(중심선에서 m). TractionTrackBarrier가 RunoffEdge + 0.5 m에 세운다.
     private float barrierLine;
@@ -97,6 +99,7 @@ public class TractionRideRecorder : MonoBehaviour
         contact = bike.GetComponent<TractionBarrierContact>();
         if (contact == null) contact = bike.gameObject.AddComponent<TractionBarrierContact>();
         barrierLine = track.RunoffEdge + 0.5f;
+        crash = director.GetComponent<TractionCrashSequence>(); // 추가 생성(14일차)
 
         // 레이스 디렉터가 스타트 라인 배치와 자동 탑승을 끝낼 때까지 기다린다(완주 테스트와 같은 이유).
         yield return new WaitForSeconds(1.5f);
@@ -108,6 +111,7 @@ public class TractionRideRecorder : MonoBehaviour
 
         Vector3 lastPosition = body.position;
         bool fallen = false, overFence = false;
+        bool wasCrashing = false; // 추가 생성(14일차)
 
         while (true)
         {
@@ -183,6 +187,17 @@ public class TractionRideRecorder : MonoBehaviour
                 Incident("울타리 넘음", d, speed, offset);
                 traceEvent = traceEvent == null ? "사고:울타리 넘음" : $"{traceEvent}/사고:울타리 넘음";
             }
+
+            // 추가 생성(14일차): 사고 연출이 시작된 스텝. 벽 충돌이면 벽에 수직으로 들어간 속도를 같이 남긴다 — 사고 기준값
+            // (TractionBarrierScrape.crashNormalSpeed)이 적당한지 이 숫자들로 다시 본다.
+            bool crashingNow = crash != null && crash.IsCrashing;
+            if (crashingNow && !wasCrashing)
+            {
+                string why = crash.LastImpactSpeed > 0f ? $"{crash.LastReason}, 벽에 수직 {crash.LastImpactSpeed:0.0} m/s" : crash.LastReason;
+                Incident($"사고 연출({why})", d, speed, offset);
+                traceEvent = traceEvent == null ? "사고 연출" : $"{traceEvent}/사고 연출";
+            }
+            wasCrashing = crashingNow;
 
             trace.Record(director.LapsCompleted + 1, bike.DriftAssistActive, director.CurrentLapTime, d, speed, offset,
                          wallNow || wall.touching || inContact, bike.SteerInput, bike.ThrottleInput, bike.BrakeInput, wall, traceEvent);

@@ -128,6 +128,10 @@ public class TractionBikeController : MonoBehaviour
     // around on foot, because both controllers poll Keyboard.current directly. Exactly one thing
     // owns the input at a time, and TractionRideController is what decides which.
     public bool InputEnabled { get; set; }
+    // 추가 생성(14일차): 사고 연출(TractionCrashSequence) 동안 잠깐 입력을 막는다. InputEnabled와 따로 두는 이유: 그쪽은 "누가
+    // 이 바이크를 타고 있나"(TractionRideController가 정함)이고, 이쪽은 "타고는 있지만 지금은 조작이 안 먹는다"라서 주인이 다르다.
+    // 같은 값을 둘이 껐다 켜면, 사고 중에 내렸다가 연출이 끝날 때 다시 켜져 걷는 동안 바이크가 움직이는 식으로 엉킨다.
+    public bool InputSuspended { get; set; }
 
     public Transform SeatAnchor => seatAnchor != null ? seatAnchor : transform;
     // Owned here rather than duplicated in TractionBikeBalance. The steering limit and the balance
@@ -258,9 +262,15 @@ public class TractionBikeController : MonoBehaviour
         }
 
         Keyboard kb = Keyboard.current;
-        if (kb == null || !InputEnabled)
+        if (kb == null || !InputEnabled || InputSuspended)
         {
             steerInput = 0f;
+            // 추가 생성(14일차): 사고 연출 중에는 드리프트 게이지도 비운다. 누른 채 사고가 나면 리스폰 직후 부스트가 터진다.
+            if (InputSuspended)
+            {
+                driftHeld = false;
+                driftCharge = 0f;
+            }
             return;
         }
 
@@ -338,7 +348,7 @@ public class TractionBikeController : MonoBehaviour
         float brake = 0f;
         // A bike nobody is riding still runs its physics — suspension, balance assist and the
         // parking brake all keep working. It just receives no input, so it sits where it was left.
-        if (kb != null && InputEnabled)
+        if (kb != null && InputEnabled && !InputSuspended) // 수정(14일차): 사고 연출 중에는 입력을 받지 않는다
         {
             if (kb.wKey.isPressed) throttle += 1f;
             if (kb.sKey.isPressed) throttle -= 1f;

@@ -49,6 +49,12 @@ public class TractionRaceDirector : MonoBehaviour
     [Tooltip("스타트 라인에 세운 바이크에 플레이어를 바로 태운다.")]
     [SerializeField] private bool mountPlayerOnPlay = true;
 
+    // 추가 생성(14일차): 아케이드식 울타리 처리.
+    [Header("울타리·사고")]
+    [Tooltip("켜면 시작할 때 바이크에 TractionBarrierScrape(스치면 불꽃·감속, 넘어지지 않음)를, 이 오브젝트에 " +
+             "TractionCrashSequence(세게 박거나 넘어지면 사고 연출 뒤 자동 리스폰)를 붙인다. 이미 붙어 있으면 그것을 쓴다.")]
+    [SerializeField] private bool arcadeBarrier = true;
+
     [Header("표시")]
     [SerializeField] private bool showHud = true;
     [SerializeField] private Key hudToggleKey = Key.F4;
@@ -102,11 +108,32 @@ public class TractionRaceDirector : MonoBehaviour
     }
     public bool IsOffTrack { get; private set; }
 
+    // 추가 생성(14일차): 바이크를 트랙 위에 옮겨 놓을 때마다(T 리스폰·F5 재시작·시작 배치·사고 뒤 복귀) 알린다.
+    // 사고 연출(TractionCrashSequence)이 "연출 도중 다른 쪽이 먼저 옮겼다"를 알고 두 번 옮기지 않게 하려고 둔다.
+    public event System.Action Respawned;
+
     private void Awake()
     {
         if (track == null) track = FindFirstObjectByType<TractionTrackPath>();
         if (target != null) targetBody = target.GetComponent<Rigidbody>();
         BuildCenterline();
+        SetUpArcadeBarrier();
+    }
+
+    // 추가 생성(14일차): 울타리 스치기 처리를 바이크에, 사고 연출을 이 오브젝트에 붙이고 서로 연결한다.
+    // 씬 파일에 컴포넌트를 추가하지 않고 실행할 때 붙이는 이유: 씬에는 사용자가 직접 바꾼 값들이 커밋되지 않은 채 섞여 있어서
+    // 씬 변경을 따로 골라 커밋해야 한다. 레이스를 여는 이 오브젝트가 "이 레이스의 규칙"으로 붙이면 씬을 건드리지 않고,
+    // 자동 완주 테스트도 사람과 같은 규칙으로 달린다.
+    private void SetUpArcadeBarrier()
+    {
+        if (!arcadeBarrier || target == null) return;
+        TractionBikeController bike = target.GetComponent<TractionBikeController>();
+        if (bike == null) return;
+
+        if (bike.GetComponent<TractionBarrierScrape>() == null) bike.gameObject.AddComponent<TractionBarrierScrape>();
+        TractionCrashSequence crash = GetComponent<TractionCrashSequence>();
+        if (crash == null) crash = gameObject.AddComponent<TractionCrashSequence>();
+        crash.Bind(this, bike);
     }
 
     // 수정: 코루틴으로 바꿨다. 시작 시 스타트 라인 배치와 자동 탑승을 하기 위해서다.
@@ -355,6 +382,7 @@ public class TractionRaceDirector : MonoBehaviour
         // 순간이동했으므로 국소 탐색 캐시를 버린다.
         nearestIndex = -1;
         lastValidIndex = index;
+        Respawned?.Invoke(); // 추가 생성(14일차)
     }
 
     private static float HorizontalSqrDistance(Vector3 a, Vector3 b)
