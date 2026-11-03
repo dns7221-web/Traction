@@ -63,6 +63,8 @@ public class TractionRiderReach : MonoBehaviour
     // 진단용: 지금 고른 기울기·미끄러짐과 두 팔의 닿는 비율. Report Rider Fit이 읽는다.
     public float Lean => lean;
     public float SeatSlide => slide;
+    public Vector3 BaseLocalPosition => baseLocalPosition;
+    public Vector3 RootLocalPosition => root != null ? root.localPosition : Vector3.zero;
 
     private void Awake()
     {

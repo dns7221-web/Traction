@@ -111,7 +111,14 @@ public static class TractionRiderFitReport
         if (reachFix != null)
         {
             text.AppendLine($"자세 보정(TractionRiderReach): 켜짐 {reachFix.enabled}, 상체 추가 기울기 {reachFix.Lean:0.0}°(+ = 앞), " +
-                            $"안장 위 앞으로 {reachFix.SeatSlide * 100f:0.0} cm");
+                            $"안장 위 앞으로 {reachFix.SeatSlide * 100f:0.0} cm, 기준 로컬 위치 {reachFix.BaseLocalPosition}, 지금 로컬 위치 {reachFix.RootLocalPosition}");
+        }
+        // 추가 생성(14일차): 엉덩이가 안장 앵커에서 얼마나 떨어져 있나(바이크 축). 탈 때 SeatHipsOnAnchor가 0으로 맞추므로,
+        // 0이 아니면 그 뒤에 누군가 라이더를 옮긴 것이다.
+        if (animator != null && animator.isHuman && animator.GetBoneTransform(HumanBodyBones.Hips) != null)
+        {
+            Vector3 hipOffset = bike.transform.InverseTransformVector(animator.GetBoneTransform(HumanBodyBones.Hips).position - bike.SeatAnchor.position);
+            text.AppendLine($"엉덩이 − 안장 앵커(바이크 축): 오른쪽 {hipOffset.x * 100f:0.0} cm, 위 {hipOffset.y * 100f:0.0} cm, 앞 {hipOffset.z * 100f:0.0} cm");
         }
 
         TractionRiderHandGrip grip = Object.FindFirstObjectByType<TractionRiderHandGrip>();
