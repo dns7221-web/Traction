@@ -47,6 +47,20 @@ public class TractionSkirtDriver : MonoBehaviour
     // 정상이고 방위 계산이 범인이다.
     [SerializeField, Range(0f, 1f)] private float debugFollowAll;
 
+    // 추가 생성(14일차): 바이크 차체 밀어내기.
+    // 다리만 피하던 자락이 바이크에 앉으면 차체(안장 옆, 탱크, 프레임)를 뚫고 들어갔다. 자락은 다리를 따라 앞·옆으로
+    // 벌어지는데, 그 자리에 차체가 있기 때문이다. 옷 시뮬레이션에서 흔히 쓰는 "충돌체 밖으로 밀어내기"를 한다.
+    // 충돌체를 손으로 배치하지 않고, 바이크 메시에서 "앞뒤·높이 칸마다 차체가 좌우로 얼마나 넓은지"(폭 지도)를 한 번 재
+    // 둔다. 자락 끝이 그 폭 안으로 들어가면 바깥쪽으로 돌려 폭 + 여유만큼 밖에 놓는다.
+    [Header("바이크 차체 밀어내기")]
+    [SerializeField] private bool avoidBike = true;
+    [Tooltip("차체 표면에서 자락을 띄우는 거리(m). 옷 두께만큼 둔다.")]
+    [SerializeField] private float bikeClearance = 0.03f;
+    [Tooltip("폭 지도의 칸 크기(m). 작을수록 차체 모양을 잘 따르지만 처음 잴 때 오래 걸린다.")]
+    [SerializeField] private float bikeCell = 0.03f;
+    [Tooltip("한 자락을 차체 밖으로 돌리는 최대 각도(도). 지도가 틀렸을 때 자락이 뒤집히는 것을 막는다.")]
+    [SerializeField] private float maxBikePush = 70f;
+
     private Transform hips;
     private Transform[] thighs;
     private Transform[] knees;
@@ -209,6 +223,111 @@ public class TractionSkirtDriver : MonoBehaviour
         {
             ApplyPanel(panel, legDirections, legFacings);
         }
+
+        // 추가 생성(14일차): 다리를 따라 벌린 다음 차체 밖으로 민다. 순서가 반대면 다리 따라가기가 밀어낸 자락을 다시 차체로 넣는다.
+        if (avoidBike) PushOutOfBike();
+    }
+
+    // 추가 생성(14일차): 탄 바이크의 폭 지도. 라이더는 탈 때 바이크의 안장 소켓 아래로 붙으므로 부모에서 찾는다.
+    // 바이크가 바뀌면(다른 바이크에 타면) 새로 잰다.
+    private TractionBikeController widthBike;
+    private float[,] widthMap;     // [앞뒤 칸, 높이 칸] = 그 칸에서 차체의 |x| 최댓값(바이크 로컬, m). 0이면 차체 없음.
+    private Vector3 widthOrigin;   // 지도 (0, 0) 칸의 바이크 로컬 (z, y) 시작점. x는 쓰지 않는다.
+
+    private void PushOutOfBike()
+    {
+        TractionBikeController bike = GetComponentInParent<TractionBikeController>();
+        if (bike == null) return;   // 걷는 중
+        if (bike != widthBike)
+        {
+            widthBike = bike;
+            BuildWidthMap(bike);
+        }
+        if (widthMap == null) return;
+
+        Transform frame = bike.transform;
+        // 패널은 부모부터 들어 있다(GetComponentsInChildren 순서). 부모를 돌린 뒤 자식을 보므로 자식은 이미 옮겨진 자리에서 판단한다.
+        foreach (Panel panel in panels)
+        {
+            Transform bone = panel.Bone;
+            Vector3 tip = bone.GetChild(0).position;
+            Vector3 local = frame.InverseTransformPoint(tip);
+            float width = WidthAt(local.z, local.y);
+            if (width <= 0f) continue;
+            float limit = width + bikeClearance;
+            if (Mathf.Abs(local.x) >= limit) continue;
+
+            // 어느 쪽으로 밀지는 자락 뿌리가 바이크 중심선의 어느 쪽에 매달려 있는지로 정한다(끝은 이미 반대쪽으로 넘어갔을 수 있다).
+            float side = Mathf.Sign(frame.InverseTransformPoint(bone.position).x);
+            if (side == 0f) side = Mathf.Sign(local.x);
+            if (side == 0f) continue;
+
+            Vector3 wanted = frame.TransformPoint(new Vector3(side * limit, local.y, local.z));
+            Vector3 from = tip - bone.position, to = wanted - bone.position;
+            if (from.sqrMagnitude < 1e-8f || to.sqrMagnitude < 1e-8f) continue;
+            Quaternion push = Quaternion.FromToRotation(from, to);
+            push.ToAngleAxis(out float angle, out Vector3 axis);
+            if (angle > maxBikePush) push = Quaternion.AngleAxis(maxBikePush, axis);
+            bone.rotation = push * bone.rotation;
+        }
+    }
+
+    private float WidthAt(float z, float y)
+    {
+        int iz = Mathf.FloorToInt((z - widthOrigin.z) / bikeCell);
+        int iy = Mathf.FloorToInt((y - widthOrigin.y) / bikeCell);
+        if (iz < 0 || iy < 0 || iz >= widthMap.GetLength(0) || iy >= widthMap.GetLength(1)) return 0f;
+        return widthMap[iz, iy];
+    }
+
+    // 바이크 메시(라이더 제외)의 삼각형을 칸 크기보다 촘촘히 찍어, 칸마다 좌우로 가장 바깥인 |x|를 남긴다.
+    // 정점만 쓰지 않는 이유: 탱크 옆면 같은 넓은 면은 정점이 테두리에만 있어서, 가운데 칸이 "차체 없음"으로 비면 자락이 그
+    // 구멍으로 들어간다. 범위는 안장 앞뒤 0.8 m, 아래 0.8 m ~ 위 0.3 m — 자락이 닿을 수 있는 곳만 잰다.
+    // 탈 때 한 번만 하므로(바이크가 바뀔 때만) 매 프레임 비용은 칸 하나를 읽는 것뿐이다.
+    private void BuildWidthMap(TractionBikeController bike)
+    {
+        Transform frame = bike.transform;
+        Vector3 seat = frame.InverseTransformPoint(bike.SeatAnchor.position);
+        widthOrigin = new Vector3(0f, seat.y - 0.8f, seat.z - 0.8f);
+        int nz = Mathf.CeilToInt(1.6f / bikeCell), ny = Mathf.CeilToInt(1.1f / bikeCell);
+        widthMap = new float[nz, ny];
+        float maxZ = widthOrigin.z + nz * bikeCell, maxY = widthOrigin.y + ny * bikeCell;
+
+        int triangles = 0;
+        foreach (MeshFilter filter in bike.GetComponentsInChildren<MeshFilter>())
+        {
+            if (filter.transform.IsChildOf(transform)) continue;   // 탄 라이더 자신
+            Mesh mesh = filter.sharedMesh;
+            if (mesh == null || !mesh.isReadable) continue;
+
+            Matrix4x4 toBike = frame.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            Vector3[] v = mesh.vertices;
+            for (int i = 0; i < v.Length; i++) v[i] = toBike.MultiplyPoint3x4(v[i]);
+            int[] t = mesh.triangles;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+                // 범위 밖 삼각형은 건너뛴다(바퀴 앞쪽, 핸들 위 등).
+                if (Mathf.Max(a.z, b.z, c.z) < widthOrigin.z || Mathf.Min(a.z, b.z, c.z) > maxZ) continue;
+                if (Mathf.Max(a.y, b.y, c.y) < widthOrigin.y || Mathf.Min(a.y, b.y, c.y) > maxY) continue;
+                triangles++;
+                float edge = Mathf.Max(Vector3.Distance(a, b), Vector3.Distance(b, c), Vector3.Distance(c, a));
+                int n = Mathf.Clamp(Mathf.CeilToInt(edge / (bikeCell * 0.5f)), 1, 64);
+                for (int p = 0; p <= n; p++)
+                {
+                    for (int q = 0; q <= n - p; q++)
+                    {
+                        Vector3 point = a + (b - a) * ((float)p / n) + (c - a) * ((float)q / n);
+                        int iz = Mathf.FloorToInt((point.z - widthOrigin.z) / bikeCell);
+                        int iy = Mathf.FloorToInt((point.y - widthOrigin.y) / bikeCell);
+                        if (iz < 0 || iy < 0 || iz >= nz || iy >= ny) continue;
+                        float x = Mathf.Abs(point.x);
+                        if (x > widthMap[iz, iy]) widthMap[iz, iy] = x;
+                    }
+                }
+            }
+        }
+        Debug.Log($"[Traction] 치마 밀어내기용 바이크 폭 지도 — '{bike.name}', 삼각형 {triangles}개, 칸 {nz}×{ny}({bikeCell * 100f:0} cm)");
     }
 
     // 이 자락이 어느 다리를, 얼마나 따라가야 하는지.

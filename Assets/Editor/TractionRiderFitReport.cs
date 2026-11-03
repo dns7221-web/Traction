@@ -106,6 +106,14 @@ public static class TractionRiderFitReport
             text.AppendLine($"    앞 {p.z * 100f:0} cm: 바깥 {Mathf.Abs(p.x) * 100f:0} cm, 높이 {p.y * 100f:0} cm");
         }
 
+        // 추가 생성(14일차): 자세 보정이 고른 값. 이만큼 앞으로 당겨 앉고 숙여서 위의 닿는 비율이 나왔다는 뜻이다.
+        TractionRiderReach reachFix = Object.FindFirstObjectByType<TractionRiderReach>();
+        if (reachFix != null)
+        {
+            text.AppendLine($"자세 보정(TractionRiderReach): 켜짐 {reachFix.enabled}, 상체 추가 기울기 {reachFix.Lean:0.0}°(+ = 앞), " +
+                            $"안장 위 앞으로 {reachFix.SeatSlide * 100f:0.0} cm");
+        }
+
         TractionRiderHandGrip grip = Object.FindFirstObjectByType<TractionRiderHandGrip>();
         text.AppendLine(grip != null ? $"손가락 오므리기(TractionRiderHandGrip): 켜짐 {grip.enabled}" : "손가락 오므리기 컴포넌트 없음");
 

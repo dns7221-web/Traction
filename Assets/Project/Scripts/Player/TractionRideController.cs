@@ -86,6 +86,14 @@ public class TractionRideController : MonoBehaviour
         riderRenderers = GetComponentsInChildren<Renderer>(true);
         bikes = FindObjectsByType<TractionBikeController>(FindObjectsSortMode.None);
         if (riderAnimator != null) onFootAnimatorController = riderAnimator.runtimeAnimatorController;
+
+        // 추가 생성(14일차): 손잡이가 팔이 닿는 거리 밖일 때 상체로 마중 나가는 자세 보정(TractionRiderReach).
+        // 씬 파일에 넣지 않고 여기서 붙인다 — 씬에는 커밋하지 않은 사용자 변경이 섞여 있어서, 씬을 고치면 그 변경을 골라 내야 한다.
+        // 이미 붙어 있으면(값을 고정하려고 씬에 직접 붙였으면) 그것을 쓴다.
+        if (riderAnimator != null && riderAnimator.GetComponent<TractionRiderReach>() == null)
+        {
+            riderAnimator.gameObject.AddComponent<TractionRiderReach>();
+        }
     }
 
     private void Start()

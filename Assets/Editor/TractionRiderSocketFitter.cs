@@ -56,6 +56,21 @@ public static class TractionRiderSocketFitter
     // 이 파일에서 형상으로 못 구하고 값을 정해야 하는 유일한 숫자이므로, 핸들로 만지는 걸
     // 전제로 작게 잡았다.
     private const float PegRise = 0.06f;
+    // 추가 생성(14일차): 포워드 컨트롤로 볼 구간의 시작(안장보다 이만큼 앞부터). 엉덩이 바로 아래·뒤의 부품을 빼려는 값이다.
+    private const float ForwardControlMinZ = 0.25f;
+
+    // 추가 생성(14일차): 발판 소켓만 다시 맞춘다. 손잡이 소켓에 해 둔 손목 각도·손바닥 깊이 보정을 건드리지 않으려고 따로 둔다.
+    [MenuItem("Tools/Traction/Fit Rider Pegs")]
+    public static void FitRiderPegsMenu()
+    {
+        TractionBikeController bike = Object.FindFirstObjectByType<TractionBikeController>(FindObjectsInactive.Include);
+        if (bike == null)
+        {
+            Debug.LogError("[Traction] 씬에 바이크 리그(TractionBikeController)가 없다.");
+            return;
+        }
+        FitSockets(bike, null, fitGrips: false, fitPegs: true);
+    }
 
     [MenuItem("Tools/Traction/Fit Rider Sockets")]
     public static void FitRiderSocketsMenu()
@@ -165,9 +180,33 @@ public static class TractionRiderSocketFitter
 
         if (fitPegs)
         {
-            pegOk = TryFitPair(root, vertices, pegBand, PegLeftName, PegRightName,
-                reach.Anchor, reach.FootReach, out pegWidth, out pegReach, out string why);
-            Report(pegOk, pegWidth, pegReach, reach.FootReach, "발판", why);
+            // 추가 생성(14일차): 안장 앞쪽(포워드 컨트롤) 구간을 먼저 본다.
+            // 휠베이스 전체에서 "가장 바깥"을 고르면, 초퍼·크루저처럼 발판이 엔진 앞에 달린 바이크에서는 안장 뒤의 배기관·커버나
+            // 안장 바로 아래 빈 공간 근처가 같이 후보가 된다. 이 모델에서 그렇게 잡힌 소켓은 바이크 메시에서 11~13 cm 떨어진
+            // 허공이었고(Report Rider Fit), 라이더는 발을 엉덩이 밑에 접은 채(다리 길이의 32%) 탔다. 실제 발판은 안장보다
+            // 약 50 cm 앞, 37 cm 아래의 크롬 막대였다(화면으로 확인). 앞쪽 구간에서 못 찾으면(스포츠 바이크의 백스텝처럼
+            // 발판이 엉덩이 근처에 있는 경우) 예전 구간으로 다시 찾는다.
+            SearchBand forwardBand = new SearchBand(
+                minY: model.min.y,
+                maxY: seat.y - 0.15f,
+                minZ: seat.z + ForwardControlMinZ,
+                maxZ: frontZ,
+                maxSpanZ: MaxPegSpanZ,
+                inset: 0f,
+                rise: PegRise);
+            pegOk = TryFitPair(root, vertices, forwardBand, PegLeftName, PegRightName,
+                reach.Anchor, reach.FootReach, out pegWidth, out pegReach, out string forwardWhy);
+            if (pegOk)
+            {
+                Debug.Log("[Traction] 발판: 안장 앞쪽(포워드 컨트롤) 구간에서 찾았다.");
+                Report(pegOk, pegWidth, pegReach, reach.FootReach, "발판", forwardWhy);
+            }
+            else
+            {
+                pegOk = TryFitPair(root, vertices, pegBand, PegLeftName, PegRightName,
+                    reach.Anchor, reach.FootReach, out pegWidth, out pegReach, out string why);
+                Report(pegOk, pegWidth, pegReach, reach.FootReach, "발판", why);
+            }
         }
 
         if (!gripOk && !pegOk)
