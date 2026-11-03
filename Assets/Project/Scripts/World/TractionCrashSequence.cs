@@ -181,9 +181,9 @@ public class TractionCrashSequence : MonoBehaviour
             };
             Rect rect = new Rect(0f, Screen.height * 0.3f, Screen.width, Screen.height * 0.15f);
             GUI.color = new Color(0f, 0f, 0f, 0.6f);
-            GUI.Label(new Rect(rect.x + 3f, rect.y + 3f, rect.width, rect.height), "사고!", style);
+            GUI.Label(new Rect(rect.x + 3f, rect.y + 3f, rect.width, rect.height), "크래쉬", style);
             GUI.color = new Color(1f, 0.35f, 0.15f, 1f);
-            GUI.Label(rect, "사고!", style);
+            GUI.Label(rect, "크래쉬", style);
         }
         GUI.color = Color.white;
     }
