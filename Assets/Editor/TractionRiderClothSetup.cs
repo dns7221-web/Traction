@@ -9,7 +9,7 @@ using UnityEngine;
 //   - 중력: useGravity
 //   - 관성(가속·제동·코너에서 흔들림): worldAccelerationScale
 //   - 공기 저항(빨리 달릴수록 뒤로 날림): worldVelocityScale — 유니티 문서가 "SkinnedMeshRenderer의 공기 마찰"이라고 부르는 값
-//   - 몸을 뚫지 않게: 머리·몸통·엉덩이 둘레의 구·캡슐 충돌체(capsuleColliders, sphereColliders)
+//   - 몸을 뚫지 않게: 머리 구, 몸통 캡슐 충돌체(sphereColliders, capsuleColliders)
 // 이 파일이 하는 일은 설정뿐이다. Cloth를 손으로 설정하면 정점마다 "얼마나 움직여도 되는가"(Max Distance)를 붓으로 칠해야 하는데,
 // 그건 재현이 안 되고 캐릭터를 바꾸면 처음부터 다시 해야 한다. 그래서 정점이 머리 중심에서 얼마나 먼지로 정한다 — 두피 근처는 0
 // (스킨 그대로, 머리에 붙어 있음), 멀어질수록 크게(끝으로 갈수록 많이 흔들림).
