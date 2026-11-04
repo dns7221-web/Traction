@@ -98,8 +98,8 @@ public class TractionRiderReach : MonoBehaviour
     [SerializeField] private float palmThickness = 0.018f;
     [Tooltip("봉이 손가락 뿌리(중지 첫마디)에서 손목 쪽으로 들어오는 거리(m). 쥔 손은 봉이 손바닥 위쪽 주름에 걸린다.")]
     [SerializeField] private float gripTowardWrist = 0.012f;
-    [Tooltip("손가락이 향하는 방향(바이크 축: x 오른쪽, y 위, z 앞). 봉을 위에서 감싸 쥔 손은 앞·아래를 향한다. 봉과 나란한 성분은 뺀다.")]
-    [SerializeField] private Vector3 fingerDirection = new Vector3(0f, -0.4f, 1f);
+    [Tooltip("봉 둘레로 손을 더 돌리는 각도(도). 0이면 그립 소켓이 정한 손바닥 방향에서 가장 적게 돌린 자세다.")]
+    [SerializeField] private float gripRoll = 0f;
 
     [Tooltip("자세 변화를 따라가는 시간(초). 짧으면 핸들을 꺾을 때 상체가 덜컥거린다.")]
     [SerializeField] private float settleTime = 0.2f;
@@ -436,15 +436,34 @@ public class TractionRiderReach : MonoBehaviour
     // 추가 생성(15일차): 봉을 감싸 쥐는 손목 자리와 각도(월드).
     // 1) 지금 손(리그가 소켓에 맞춘 손)에서 봉이 와야 할 점: 중지 뿌리에서 손목 쪽으로 gripTowardWrist, 손바닥 쪽으로
     //    (palmThickness + 봉 반지름). 손바닥 쪽은 손바닥 면의 법선 중 엄지가 있는 쪽이다(TractionRiderHandGrip이 오므리는 쪽과 같다).
-    // 2) 손바닥 가로(검지→소지)를 봉 축과 나란히(지금과 가까운 부호로 — 손이 뒤집히지 않게), 손가락은 fingerDirection을 봉에 수직으로
-    //    만든 쪽으로 돌린다.
+    // 2) 손바닥 가로(검지→소지)를 봉 축과 나란히 돌린다. 지금과 가까운 부호로(손이 뒤집히지 않게), 가장 적게 도는 회전으로 —
+    //    그립 소켓이 정한 손바닥 방향(봉을 위에서 덮는 손)을 될 수 있는 대로 지킨다. 처음에는 손가락 방향을 "앞·아래"로 정해 뒀는데,
+    //    잰 봉이 좌우축과 72~82° 틀어진(거의 앞뒤로 누운) 봉이라 앞쪽 성분이 봉 방향으로 빠지고 남은 방향이 위를 향했다.
+    //    봉 둘레 각도는 gripRoll로 더 돌릴 수 있다.
     // 3) 돌린 손에서 1)의 점이 봉 축 위에 오도록 손목을 옮긴다. 봉을 따라 어디를 잡을지는 지금 자리를 축에 내린 곳 — 소켓이 정한
     //    잡는 위치(바 끝에서 안쪽으로)를 그대로 쓴다.
     private bool GripPose(Limb arm, Transform bike, out Vector3 wrist, out Quaternion rotation)
     {
         wrist = arm.Target.position;
         rotation = arm.End.rotation;
-        Vector3 across = arm.Pinky.position - arm.Index.position;
+        if (!TryGripPoint(arm, out Vector3 gripNow, out Vector3 across)) return false;
+
+        Vector3 barAxis = bike.TransformDirection(arm.BarAxis).normalized;
+        Vector3 barCenter = bike.TransformPoint(arm.BarCenter);
+        Vector3 acrossWanted = Vector3.Dot(across, barAxis) >= 0f ? barAxis : -barAxis;
+        Quaternion turn = Quaternion.AngleAxis(gripRoll, acrossWanted) * Quaternion.FromToRotation(across, acrossWanted);
+
+        rotation = turn * arm.End.rotation;
+        Vector3 onBar = barCenter + barAxis * Vector3.Dot(gripNow - barCenter, barAxis);
+        wrist = onBar - turn * (gripNow - arm.End.position);
+        return true;
+    }
+
+    // 추가 생성(15일차): 지금 손에서 봉 중심이 와야 할 점과 손바닥 가로 방향(GripPose 1). 진단도 같은 점으로 잰다.
+    private bool TryGripPoint(Limb arm, out Vector3 grip, out Vector3 across)
+    {
+        grip = Vector3.zero;
+        across = arm.Pinky.position - arm.Index.position;
         Vector3 along = arm.Middle.position - arm.End.position;
         if (across.sqrMagnitude < 1e-8f || along.sqrMagnitude < 1e-8f) return false;
         across.Normalize();
@@ -453,28 +472,8 @@ public class TractionRiderReach : MonoBehaviour
         Vector3 palm = Vector3.Cross(across, along).normalized;
         Vector3 palmHint = arm.Thumb != null ? arm.Thumb.position - arm.Middle.position : -arm.End.up;
         if (Vector3.Dot(palm, palmHint) < 0f) palm = -palm;
-        Vector3 gripNow = arm.Middle.position - along * gripTowardWrist + palm * (palmThickness + arm.BarRadius);
-
-        Vector3 barAxis = bike.TransformDirection(arm.BarAxis).normalized;
-        Vector3 barCenter = bike.TransformPoint(arm.BarCenter);
-        Vector3 acrossWanted = Vector3.Dot(across, barAxis) >= 0f ? barAxis : -barAxis;
-        Vector3 finger = bike.TransformDirection(fingerDirection.normalized);
-        Quaternion turn = Frame(acrossWanted, finger) * Quaternion.Inverse(Frame(across, along));
-
-        rotation = turn * arm.End.rotation;
-        Vector3 onBar = barCenter + barAxis * Vector3.Dot(gripNow - barCenter, barAxis);
-        wrist = onBar - turn * (gripNow - arm.End.position);
+        grip = arm.Middle.position - along * gripTowardWrist + palm * (palmThickness + arm.BarRadius);
         return true;
-    }
-
-    // 추가 생성(15일차): 가로축 x와, 앞쪽 f를 x에 수직으로 만든 방향이 이루는 회전(로컬 x → x, 로컬 z → f).
-    // 지금 손과 원하는 손의 프레임을 같은 함수로 만들어야 둘 사이의 회전이 가로는 가로로, 손가락은 손가락으로 보낸다.
-    private static Quaternion Frame(Vector3 x, Vector3 f)
-    {
-        Vector3 forwardPart = f - x * Vector3.Dot(f, x);
-        if (forwardPart.sqrMagnitude < 1e-8f) forwardPart = Vector3.Cross(x, Vector3.up);
-        forwardPart.Normalize();
-        return Quaternion.LookRotation(forwardPart, Vector3.Cross(forwardPart, x));
     }
 
     // 추가 생성(15일차): 신발 바닥과 발판 둘레 표면을 잰다(머리 주석 6).
@@ -572,8 +571,20 @@ public class TractionRiderReach : MonoBehaviour
             if (!arm.HasBar) return $"{name} 손잡이 봉: 못 잼(점 부족 또는 아직 리그 가중치 1 전)";
             float tilt = Vector3.Angle(arm.BarAxis, Vector3.right);
             tilt = Mathf.Min(tilt, 180f - tilt);
+            // 지금(풀이가 끝난) 손에서 봉이 와야 할 점이 실제 봉 축에서 얼마나 떨어졌나, 손바닥 가로가 봉과 몇 도 어긋났나.
+            // 둘 다 0에 가까우면 봉이 손바닥 안에 들어와 있다. 팔이 안 닿으면 앞의 값이 커진다.
+            string fit = "";
+            Transform bike = leftArm.Target.parent;
+            if (TryGripPoint(arm, out Vector3 grip, out Vector3 across))
+            {
+                Vector3 axis = bike.TransformDirection(arm.BarAxis).normalized, center = bike.TransformPoint(arm.BarCenter);
+                Vector3 d = grip - center;
+                float off = (d - axis * Vector3.Dot(d, axis)).magnitude;
+                float twist = Vector3.Angle(across, axis);
+                fit = $", 손바닥 쥐는 점↔봉 축 {off * 100f:0.0} cm, 손바닥 가로↔봉 {Mathf.Min(twist, 180f - twist):0}°";
+            }
             return $"{name} 손잡이 봉: 표면 점 {arm.BarPoints}개, 반지름 {arm.BarRadius * 100f:0.0} cm, 바이크 좌우축과 {tilt:0}° 틀어짐, " +
-                   $"축 (x {arm.BarAxis.x:0.00}, y {arm.BarAxis.y:0.00}, z {arm.BarAxis.z:0.00}), 출발점에서 봉 중심까지 {(arm.BarCenter - arm.BarSeed).magnitude * 100f:0.0} cm";
+                   $"축 (x {arm.BarAxis.x:0.00}, y {arm.BarAxis.y:0.00}, z {arm.BarAxis.z:0.00}), 출발점에서 봉 중심까지 {(arm.BarCenter - arm.BarSeed).magnitude * 100f:0.0} cm{fit}";
         }
         string Foot(Limb leg, string name)
         {

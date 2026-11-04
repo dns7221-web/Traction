@@ -136,6 +136,8 @@ public static class TractionRiderFitReport
         string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "RiderFit.txt"));
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(true));
+        // 추가 생성(15일차): 손·발 클로즈업 사진도 같이 남긴다.
+        if (animator != null && animator.isHuman) CaptureCloseups(bike, animator, Path.GetDirectoryName(path));
         Debug.Log($"[Traction] 라이더 접점 진단 — {path}\n{text}");
     }
 
@@ -292,6 +294,61 @@ public static class TractionRiderFitReport
         {
             text.AppendLine($"    메시 '{meshes[i].Key}': {meshes[i].Value.Count}개, 최대 {-meshes[i].Value.Depth * 100f:0.0} cm");
         }
+    }
+
+    // 추가 생성(15일차): 손·발 클로즈업 사진(Logs/RiderShot_*.png).
+    //
+    // 손이 봉을 쥐었는지, 신발 바닥이 발판에 붙었는지는 결국 눈으로 봐야 하는데, 씬 뷰를 손으로 돌려 매번 같은 각도를 맞추는 데
+    // 시간이 많이 든다(Hierarchy 검색·프레이밍·기즈모를 오가며 몇 번씩 놓쳤다). 그래서 바이크 축 기준으로 정한 자리에 임시 카메라를
+    // 두고 찍는다 — 바이크가 어디를 보고 있든 같은 구도가 나오고, 고치기 전후를 같은 각도로 비교할 수 있다.
+    // 카메라는 찍고 바로 지운다(씬에 남기지 않음).
+    private static readonly (string Name, HumanBodyBones Bone, Vector3 Offset, Vector3 Look)[] Shots =
+    {
+        // (파일 이름, 겨냥할 본, 카메라 자리 = 본 + 바이크 축 오프셋, 겨냥점 보정 = 바이크 축)
+        ("Foot_L_side", HumanBodyBones.LeftFoot, new Vector3(-0.75f, 0.05f, 0.05f), new Vector3(0f, -0.06f, 0.05f)),
+        ("Foot_R_side", HumanBodyBones.RightFoot, new Vector3(0.75f, 0.05f, 0.05f), new Vector3(0f, -0.06f, 0.05f)),
+        ("Hand_L_above", HumanBodyBones.LeftMiddleProximal, new Vector3(-0.30f, 0.30f, -0.20f), Vector3.zero),
+        ("Hand_L_out", HumanBodyBones.LeftMiddleProximal, new Vector3(-0.45f, 0.05f, 0.05f), Vector3.zero),
+        ("Hand_R_above", HumanBodyBones.RightMiddleProximal, new Vector3(0.30f, 0.30f, -0.20f), Vector3.zero),
+        ("Rider_L_side", HumanBodyBones.Hips, new Vector3(-2.6f, 0.15f, 0.25f), new Vector3(0f, 0f, 0.25f)),
+    };
+
+    private static void CaptureCloseups(TractionBikeController bike, Animator animator, string folder)
+    {
+        Transform frame = bike.transform;
+        RenderTexture target = new RenderTexture(960, 720, 24);
+        GameObject holder = new GameObject("RiderShotCamera") { hideFlags = HideFlags.HideAndDontSave };
+        Camera cam = holder.AddComponent<Camera>();
+        cam.enabled = false;
+        cam.fieldOfView = 35f;
+        cam.nearClipPlane = 0.02f;
+        cam.targetTexture = target;
+        Texture2D image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+
+        int saved = 0;
+        foreach ((string name, HumanBodyBones bone, Vector3 offset, Vector3 look) in Shots)
+        {
+            Transform t = animator.GetBoneTransform(bone);
+            if (t == null) continue;
+            Vector3 aim = t.position + frame.TransformVector(look);
+            cam.transform.position = aim + frame.TransformVector(offset);
+            cam.transform.LookAt(aim, frame.up);
+            cam.Render();
+
+            RenderTexture.active = target;
+            image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+            image.Apply();
+            File.WriteAllBytes(Path.Combine(folder, $"RiderShot_{name}.png"), image.EncodeToPNG());
+            saved++;
+        }
+
+        RenderTexture.active = null;
+        cam.targetTexture = null;
+        Object.DestroyImmediate(holder);
+        Object.DestroyImmediate(image);
+        target.Release();
+        Object.DestroyImmediate(target);
+        Debug.Log($"[Traction] 라이더 클로즈업 {saved}장 — {folder}/RiderShot_*.png");
     }
 
     // 추가 생성(15일차): 캐릭터를 몇 배 키우면 이 바이크에 맞나.
