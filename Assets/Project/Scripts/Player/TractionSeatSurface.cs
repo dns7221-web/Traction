@@ -91,6 +91,49 @@ public class TractionSeatSurface
         return meshes > 0 ? map : null;
     }
 
+    // 추가 생성(15일차): 바이크 로컬 상자 box 안의 바이크 표면 점들. 손잡이 봉의 축을 맞추거나(TractionRiderReach 그립) 발판 위
+    // 신발 바닥이 닿는 높이를 찾는 데 쓴다. 높이 지도(칸마다 최고점 하나)로는 안 되는 곳이다 — 발판 위로 엔진 케이스가 덮여 있으면
+    // 칸의 최고점은 발판이 아니라 케이스가 된다. 그래서 점을 그대로 내놓고, 쓰는 쪽이 "어떤 높이 아래에서 가장 높은 점"처럼 고른다.
+    // 삼각형을 spacing 간격으로 찍는다(정점만 쓰면 넓은 면 가운데가 빈다 — Build와 같은 이유). 탈 때 한 번만 부른다.
+    public static System.Collections.Generic.List<Vector3> SamplePoints(TractionBikeController bike, Transform exclude,
+        Bounds box, float spacing)
+    {
+        System.Collections.Generic.List<Vector3> points = new System.Collections.Generic.List<Vector3>();
+        if (bike == null) return points;
+
+        Transform frame = bike.transform;
+        Vector3 min = box.min, max = box.max;
+        foreach (MeshFilter filter in bike.GetComponentsInChildren<MeshFilter>())
+        {
+            if (exclude != null && filter.transform.IsChildOf(exclude)) continue;
+            Mesh mesh = filter.sharedMesh;
+            if (mesh == null || !mesh.isReadable) continue;
+
+            Matrix4x4 toBike = frame.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            Vector3[] v = mesh.vertices;
+            for (int i = 0; i < v.Length; i++) v[i] = toBike.MultiplyPoint3x4(v[i]);
+            int[] t = mesh.triangles;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+                Vector3 lo = Vector3.Min(a, Vector3.Min(b, c)), hi = Vector3.Max(a, Vector3.Max(b, c));
+                if (hi.x < min.x || lo.x > max.x || hi.y < min.y || lo.y > max.y || hi.z < min.z || lo.z > max.z) continue;
+
+                float edge = Mathf.Max(Vector3.Distance(a, b), Vector3.Distance(b, c), Vector3.Distance(c, a));
+                int n = Mathf.Clamp(Mathf.CeilToInt(edge / spacing), 1, 128);
+                for (int p = 0; p <= n; p++)
+                {
+                    for (int q = 0; q <= n - p; q++)
+                    {
+                        Vector3 point = a + (b - a) * ((float)p / n) + (c - a) * ((float)q / n);
+                        if (box.Contains(point)) points.Add(point);
+                    }
+                }
+            }
+        }
+        return points;
+    }
+
     private bool TryGetCell(float x, float z, out int ix, out int iz)
     {
         ix = Mathf.FloorToInt((x - originX) / cell);

@@ -255,6 +255,7 @@ public static class TractionRiderFitReport
         {
             text.AppendLine($"안장 높이 맞추기: 올린 높이 {reach.SeatLift * 100f:0.0} cm, 엉덩이 아랫면 점 {reach.ContactPointCount}개, " +
                             $"엉덩이 본에서 아랫면까지 {reach.ContactDepth * 100f:0.0} cm, 쓴 메시: {reach.ContactMeshes}");
+            text.AppendLine(reach.ContactSummary());   // 추가 생성(15일차): 손잡이 봉 측정과 신발 바닥 얹기
         }
 
         text.AppendLine("몸과 차체 윗면 사이(cm; 음수 = 차체 안으로 들어간 깊이, 양수 = 떠 있음; 앞뒤 5 cm 칸마다 부위별 가장 낮은 정점):");
