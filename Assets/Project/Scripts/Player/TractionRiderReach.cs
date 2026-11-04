@@ -31,8 +31,9 @@ using UnityEngine.Animations.Rigging;
 //    손바닥 가로 방향(검지→소지)을 봉과 나란히 돌린 다음, 봉 중심이 손가락 뿌리에서 손바닥 쪽으로 (손바닥 두께 + 봉 반지름)인
 //    자리에 오도록 손목을 놓는다. 손가락은 TractionRiderHandGrip이 그 둘레로 오므린다.
 // 6) (15일차 추가) 신발 바닥을 발판 위에 얹는다. 발목만 소켓에 맞추면 바닥이 발판보다 떠 있었다(사용자 확인). 부츠 메시를 구워
-//    바닥면을 발 본 기준으로 재 두고, 매 프레임 그 바닥 점들 바로 아래의 발판 표면까지 발을 위아래로만 옮긴다. 각도는 footPitch
-//    그대로 — 바닥과 발판이 평행하게 붙는다(사용자 요청: 초록 선처럼).
+//    바닥면을 발 본 기준으로 재 두고, 바이크 메시에서 발판 원통(소켓 근처에서 가장 바깥으로 튀어나온 덩어리)을 찾아, 매 프레임
+//    바닥의 가장 낮은 점(굽 있는 부츠면 굽 끝)이 발판 윗면에 오도록 발을 평행 이동한다. 각도는 footPitch 그대로 — 사용자 요청
+//    (초록 선처럼 평행하게 내려 얹기). 발판을 못 찾으면 바닥 바로 아래 표면까지 위아래로만 옮긴다.
 //
 // Animation Rigging 제약으로 만들지 않고 LateUpdate에서 직접 푼 이유: 몸통을 먼저 움직이고 그다음 팔다리를 풀어야 하는데,
 // 리그 안에서 그 순서를 만들려면 몸통용 제약과 매 프레임 갱신되는 목표 오브젝트가 따로 필요하다. 안장 미끄러지기는 리그로
@@ -126,6 +127,10 @@ public class TractionRiderReach : MonoBehaviour
         public int PegPoints;
         public bool SoleSupported;
         public float SoleShift;
+        // 추가 생성(15일차): 찾은 발판 원통의 바깥 끝 윗면(바이크 로컬)과, 신발 바닥 가장 낮은 점을 거기에 얹느라 옮긴 앞뒤 거리.
+        public bool HasPeg;
+        public Vector3 PegTop;
+        public float SoleShiftForward;
     }
     private const float PegCell = 0.015f;   // 발판 표면 점을 나누는 칸(m). 신발 바닥 점 하나 아래를 찾을 때 이 칸 하나만 본다.
 
@@ -539,7 +544,46 @@ public class TractionRiderReach : MonoBehaviour
                 heights.Add(p.y);
             }
             leg.PegPoints = surface.Count;
+            leg.HasPeg = TryFindPeg(surface, peg, out leg.PegTop);
         }
+    }
+
+    // 추가 생성(15일차): 발판 원통을 찾는다(바이크 로컬). 소켓 앞뒤 12 cm, 소켓 아래 20 cm 안에서 소켓과 같은 쪽으로 가장 바깥에
+    // 튀어나온 점을 잡고, 그 둘레(바깥쪽 3 cm, 앞뒤·위아래 5 cm)의 점을 발판 끝으로 본다. 윗면 = 그 점들의 최고 높이, 앞뒤 = 평균.
+    // 신발 바닥 바로 아래만 보던 방식으로는 굽 아래의 연결봉을 발판으로 잡았다(사진 확인 — 굽이 발판보다 4 cm 위·앞에 떠 있었다).
+    // 포워드 컨트롤의 발판은 옆으로 튀어나온 짧은 막대라 그 근처에서 가장 바깥에 있다는 것이 소켓 피터와 같은 판단이다.
+    private static bool TryFindPeg(List<Vector3> surface, Vector3 socket, out Vector3 top)
+    {
+        top = socket;
+        float sign = Mathf.Sign(socket.x);
+        Vector3 outer = socket;
+        float outerX = float.NegativeInfinity;
+        foreach (Vector3 p in surface)
+        {
+            if (Mathf.Sign(p.x) != sign || Mathf.Abs(p.z - socket.z) > 0.12f) continue;
+            if (p.y > socket.y || p.y < socket.y - 0.2f) continue;
+            if (Mathf.Abs(p.x) > outerX)
+            {
+                outerX = Mathf.Abs(p.x);
+                outer = p;
+            }
+        }
+        if (float.IsNegativeInfinity(outerX)) return false;
+
+        float maxY = float.NegativeInfinity, sumX = 0f, sumZ = 0f;
+        int count = 0;
+        foreach (Vector3 p in surface)
+        {
+            if (Mathf.Sign(p.x) != sign || Mathf.Abs(p.x) < outerX - 0.03f) continue;
+            if (Mathf.Abs(p.z - outer.z) > 0.05f || Mathf.Abs(p.y - outer.y) > 0.05f) continue;
+            maxY = Mathf.Max(maxY, p.y);
+            sumX += p.x;
+            sumZ += p.z;
+            count++;
+        }
+        if (count < 5) return false;
+        top = new Vector3(sumX / count, maxY, sumZ / count);
+        return true;
     }
 
     // 추가 생성(15일차): 신발 바닥을 발판에 닿게 하려면 발을 바이크 위쪽으로 얼마나 옮겨야 하나(음수면 내림).
@@ -561,6 +605,18 @@ public class TractionRiderReach : MonoBehaviour
             if (!float.IsNegativeInfinity(top)) shift = Mathf.Max(shift, top - p.y);
         }
         return !float.IsNegativeInfinity(shift);
+    }
+
+    // 추가 생성(15일차): 지금 발 자세에서 신발 바닥의 가장 낮은 점(바이크 로컬). 굽 있는 부츠면 굽 끝이다.
+    private static Vector3 LowestSolePoint(Limb leg, Transform bike)
+    {
+        Vector3 lowest = new Vector3(0f, float.PositiveInfinity, 0f);
+        foreach (Vector3 offset in leg.Sole)
+        {
+            Vector3 p = bike.InverseTransformPoint(leg.End.position + leg.End.rotation * offset);
+            if (p.y < lowest.y) lowest = p;
+        }
+        return lowest;
     }
 
     // 추가 생성(15일차): 진단용 요약. Report Rider Fit이 붙인다.
@@ -589,8 +645,13 @@ public class TractionRiderReach : MonoBehaviour
         string Foot(Limb leg, string name)
         {
             if (leg.Sole == null) return $"{name} 신발 바닥: 못 잼";
-            return $"{name} 신발 바닥 점 {leg.Sole.Length}개, 발판 둘레 표면 점 {leg.PegPoints}개, " +
-                   (leg.SoleSupported ? $"바닥을 얹느라 발을 {leg.SoleShift * 100f:+0.0;-0.0} cm 옮김(+ 위)" : "바닥 아래에 표면 없음 — 소켓 높이 그대로");
+            Vector3 socket = leftArm.Target.parent.InverseTransformPoint(leg.Target.position);
+            string peg = leg.HasPeg
+                ? $"발판 끝 윗면 = 소켓에서 오른쪽 {(leg.PegTop.x - socket.x) * 100f:0.0}, 위 {(leg.PegTop.y - socket.y) * 100f:0.0}, 앞 {(leg.PegTop.z - socket.z) * 100f:0.0} cm, "
+                : "발판 원통 못 찾음, ";
+            return $"{name} 신발 바닥 점 {leg.Sole.Length}개, 발판 둘레 표면 점 {leg.PegPoints}개, {peg}" +
+                   (leg.SoleSupported ? $"바닥을 얹느라 발을 위로 {leg.SoleShift * 100f:+0.0;-0.0}, 앞으로 {leg.SoleShiftForward * 100f:+0.0;-0.0} cm 옮김"
+                                      : "바닥 아래에 표면 없음 — 소켓 높이 그대로");
         }
         return $"{Bar(leftArm, "왼")}\n{Bar(rightArm, "오른")}\n{Foot(leftLeg, "왼")}\n{Foot(rightLeg, "오른")}";
     }
@@ -731,10 +792,23 @@ public class TractionRiderReach : MonoBehaviour
             Quaternion upper0 = leg.Upper.rotation, lower0 = leg.Lower.rotation, foot0 = leg.End.rotation;
             SolveTwoBone(leg, ankle, kneePole, 1f);
             PitchFoot(leg, 1f, sideAxis, forward);
-            if (TrySoleShift(leg, bike, out float shift))
+            // 수정(15일차): 발판 원통을 찾았으면 신발 바닥의 가장 낮은 점(굽 끝)을 그 윗면에 얹는다 — 위아래와 앞뒤를 같이 옮긴다
+            // (앞뒤는 ±8 cm까지). 크루저에서 굽을 발판에 걸치는 자세다. 못 찾았으면 바닥 바로 아래 표면까지 위아래로만 옮긴다.
+            if (leg.HasPeg)
+            {
+                Vector3 lowest = LowestSolePoint(leg, bike);
+                float rise = leg.PegTop.y - lowest.y;
+                float ahead = Mathf.Clamp(leg.PegTop.z - lowest.z, -0.08f, 0.08f);
+                leg.SoleSupported = true;
+                leg.SoleShift = rise;
+                leg.SoleShiftForward = ahead;
+                ankle += up * rise + forward * ahead;
+            }
+            else if (TrySoleShift(leg, bike, out float shift))
             {
                 leg.SoleSupported = true;
                 leg.SoleShift = shift;
+                leg.SoleShiftForward = 0f;
                 ankle += up * shift;
             }
             leg.Upper.rotation = upper0;
