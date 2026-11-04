@@ -66,6 +66,10 @@ public class TractionRiderReach : MonoBehaviour
     [Tooltip("엉덩이 아랫면으로 볼 범위: 엉덩이 본에서 뒤 / 앞(m). 앞쪽은 허벅지 안쪽 뿌리까지 넣는다.")]
     [SerializeField] private float contactBack = 0.15f;
     [SerializeField] private float contactAhead = 0.15f;
+    // 추가 생성(15일차): 처음에는 깊이 제한이 없었다. 탄 순간에는 리그가 아직 0이라 다리가 모캡 자세로 엉덩이 밑에 늘어져 있어서,
+    // 89 cm 아래의 정강이·발이 "엉덩이 아랫면"으로 잡혔고 라이더를 1 m 띄웠다(진단 수치). 엉덩이 살은 본 아래 10 cm 안팎이다.
+    [Tooltip("엉덩이 아랫면으로 볼 범위: 엉덩이 본 아래로 이 깊이까지(m). 더 아래는 늘어진 다리다.")]
+    [SerializeField] private float contactMaxDepth = 0.2f;
 
     [Header("발판")]
     [Tooltip("발목을 발판 소켓보다 더 올리는 높이(m). 소켓은 발판 위 6 cm(발목 높이)지만, 발을 앞으로 뻗으면 신발 바닥이 더 내려간다.")]
@@ -339,6 +343,7 @@ public class TractionRiderReach : MonoBehaviour
             {
                 Vector3 p = toBike.MultiplyPoint3x4(v) - hipsBike;
                 if (p.y > 0f || Mathf.Abs(p.x) > contactHalfWidth || p.z < -contactBack || p.z > contactAhead) continue;
+                if (p.y < -contactMaxDepth) continue;   // 수정(15일차): 늘어진 다리는 아랫면이 아니다(contactMaxDepth 주석)
                 Vector2Int key = new Vector2Int(Mathf.FloorToInt(p.x / cell), Mathf.FloorToInt(p.z / cell));
                 if (!lowest.TryGetValue(key, out float y) || p.y < y) lowest[key] = p.y;
             }
