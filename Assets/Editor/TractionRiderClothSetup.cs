@@ -1,0 +1,202 @@
+using UnityEditor;
+using UnityEngine;
+
+// 추가 생성(15일차): 라이더 머리카락에 유니티 내장 Cloth 물리를 건다.
+//
+// 이 캐릭터의 머리카락 본(Backhair_01~05_L/R, Hair_Front_*, Hair_Side_*)은 휴머노이드 매핑 밖이라 애니메이션이 아무것도 쓰지
+// 않는다 — 바인드 자세 그대로 굳어 있었다. 사용자 요청: 달릴 때 머리카락·옷에 물리 법칙이 걸리게, 단 유니티 내장 기능으로 되는 건
+// 직접 짜지 말 것. 그래서 물리는 전부 Cloth 컴포넌트(PhysX 천 시뮬레이션)가 한다.
+//   - 중력: useGravity
+//   - 관성(가속·제동·코너에서 흔들림): worldAccelerationScale
+//   - 공기 저항(빨리 달릴수록 뒤로 날림): worldVelocityScale — 유니티 문서가 "SkinnedMeshRenderer의 공기 마찰"이라고 부르는 값
+//   - 몸을 뚫지 않게: 머리·몸통·엉덩이 둘레의 구·캡슐 충돌체(capsuleColliders, sphereColliders)
+// 이 파일이 하는 일은 설정뿐이다. Cloth를 손으로 설정하면 정점마다 "얼마나 움직여도 되는가"(Max Distance)를 붓으로 칠해야 하는데,
+// 그건 재현이 안 되고 캐릭터를 바꾸면 처음부터 다시 해야 한다. 그래서 정점이 머리 중심에서 얼마나 먼지로 정한다 — 두피 근처는 0
+// (스킨 그대로, 머리에 붙어 있음), 멀어질수록 크게(끝으로 갈수록 많이 흔들림).
+//
+// 충돌체는 트리거로, 'Ignore Raycast' 레이어에 둔다. 탄 라이더는 바이크 Rigidbody 아래에 붙으므로 그냥 충돌체를 달면 바이크 몸체의
+// 일부가 되어 벽·땅과 부딪히고 관성 텐서도 바뀐다. 트리거는 질량 계산과 물리 충돌에서 빠지고, Cloth는 모양만 읽으므로 그대로 쓴다.
+// 이 프로젝트의 레이캐스트는 모두 기본 마스크라 Ignore Raycast 레이어를 맞히지 않는다.
+//
+// 실행: Play가 아닐 때 Tools → Traction → Setup Rider Hair Cloth. 씬의 캐릭터에 컴포넌트가 붙으므로 저장(Ctrl+S)은 사용자가 한다.
+// 다시 실행하면 같은 것을 새로 만들지 않고 값만 다시 맞춘다.
+public static class TractionRiderClothSetup
+{
+    // 머리카락 스킨 메시 이름. hairAcce(머리 장식)는 머리 본 하나에만 물린 단단한 장식이라 뺀다.
+    private static readonly string[] HairMeshes = { "hairBack", "hairFront" };
+    private const string ColliderPrefix = "ClothCollider_";
+
+    [MenuItem("Tools/Traction/Setup Rider Hair Cloth")]
+    public static void SetupHairCloth()
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Setup Rider Hair Cloth", "Play를 끈 뒤 실행할 것. Play 중에 붙인 컴포넌트는 Play를 끄면 사라진다.", "확인");
+            return;
+        }
+        TractionRideController rider = Object.FindFirstObjectByType<TractionRideController>(FindObjectsInactive.Include);
+        Animator animator = rider != null ? rider.GetComponentInChildren<Animator>() : null;
+        if (animator == null || !animator.isHuman)
+        {
+            Debug.LogError("[Traction] 씬에 휴머노이드 캐릭터(TractionRideController)가 없다.");
+            return;
+        }
+
+        Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+        Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+        Transform spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+        Transform armL = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        Transform armR = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        Transform headEnd = FindChild(head, "Head_End");
+        if (head == null || neck == null || spine == null || hips == null || armL == null || armR == null || headEnd == null)
+        {
+            Debug.LogError("[Traction] 머리·목·척추·엉덩이·위팔 본이나 Head_End를 찾지 못했다.");
+            return;
+        }
+
+        // 1) 충돌체. 크기는 본 사이 거리에서 잰다(캐릭터를 키우거나 바꿔도 맞게).
+        //    머리: 머리 본(두개저)과 Head_End(정수리)의 가운데, 반지름은 그 거리의 절반.
+        //    몸통: 척추 → 목 캡슐, 반지름은 어깨 폭(양 위팔 뿌리 사이)의 1/3 — 앞뒤로 납작한 몸통이라 폭의 절반보다 작게.
+        //    엉덩이: 엉덩이 본에서 조금 뒤, 반지름은 어깨 폭의 1/2 — 앉았을 때 긴 뒷머리 끝이 엉덩이·안장 속으로 들어가지 않게.
+        Vector3 headCenter = (head.position + headEnd.position) * 0.5f;
+        float headRadius = Vector3.Distance(head.position, headEnd.position) * 0.5f;
+        float shoulder = Vector3.Distance(armL.position, armR.position);
+        SphereCollider headSphere = EnsureSphere(head, "Head", headCenter, headRadius);
+        CapsuleCollider torso = EnsureCapsule(spine, "Torso", spine.position, neck.position, shoulder / 3f);
+        Vector3 back = -animator.transform.forward;
+        SphereCollider hipSphere = EnsureSphere(hips, "Hips", hips.position + back * shoulder * 0.15f, shoulder * 0.5f);
+
+        // 2) 머리카락 메시마다 Cloth.
+        int done = 0;
+        string notes = "";
+        foreach (SkinnedMeshRenderer skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (System.Array.IndexOf(HairMeshes, skin.name) < 0) continue;
+
+            Cloth cloth = skin.GetComponent<Cloth>();
+            if (cloth == null) cloth = Undo.AddComponent<Cloth>(skin.gameObject);
+            Undo.RecordObject(cloth, "Setup Rider Hair Cloth");
+
+            // 머리카락은 늘어나지 않고(신축 0.95) 적당히 휘며(굽힘 0.5), 흔들림은 금방 잦아든다(감쇠 0.2).
+            cloth.useGravity = true;
+            cloth.stretchingStiffness = 0.95f;
+            cloth.bendingStiffness = 0.5f;
+            cloth.damping = 0.2f;
+            cloth.worldVelocityScale = 0.5f;      // 공기 저항 — 시속 100 km에서 뒤로 날리는 정도
+            cloth.worldAccelerationScale = 1f;    // 가속·제동·코너의 관성은 그대로
+            cloth.friction = 0.5f;
+            cloth.useTethers = true;              // 끝이 고정점에서 너무 멀리 늘어나지 않게
+            cloth.capsuleColliders = new[] { torso };
+            cloth.sphereColliders = new[]
+            {
+                new ClothSphereColliderPair(headSphere),
+                new ClothSphereColliderPair(hipSphere),
+            };
+
+            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin.transform, headCenter, headRadius)}";
+            EditorUtility.SetDirty(cloth);
+            done++;
+        }
+
+        Debug.Log($"[Traction] 머리카락 Cloth 설정 {done}개 — 충돌체: 머리 구(반지름 {headRadius * 100f:0} cm), " +
+                  $"몸통 캡슐(반지름 {shoulder / 3f * 100f:0} cm), 엉덩이 구(반지름 {shoulder * 0.5f * 100f:0} cm){notes}\n" +
+                  "씬은 저장하지 않았다(Ctrl+S). Inspector의 Cloth에서 값을 바로 만질 수 있다.");
+    }
+
+    // 정점마다 움직여도 되는 거리(Max Distance). 머리 중심에서 두피(머리 반지름 × 1.15)까지는 0, 그 바깥은 두피에서 떨어진 거리의
+    // 80%(끝으로 갈수록 많이 흔들림, 최대 35 cm).
+    // cloth.vertices가 어느 좌표계인지는 문서에 분명하지 않아서, 렌더러 로컬(스케일 포함)과 스케일 뺀 두 해석 중 머리에 더 가까운
+    // 쪽을 쓴다 — 머리카락 정점은 머리에서 수십 cm 안에 있어야 맞는 해석이다.
+    private static string SetConstraints(Cloth cloth, Transform space, Vector3 headCenter, float headRadius)
+    {
+        Vector3[] vertices = cloth.vertices;
+        if (vertices == null || vertices.Length == 0) return "정점 없음 — 건너뜀";
+
+        Matrix4x4 scaled = space.localToWorldMatrix;
+        Matrix4x4 unscaled = Matrix4x4.TRS(space.position, space.rotation, Vector3.one);
+        float meanScaled = 0f, meanUnscaled = 0f;
+        foreach (Vector3 v in vertices)
+        {
+            meanScaled += Vector3.Distance(scaled.MultiplyPoint3x4(v), headCenter);
+            meanUnscaled += Vector3.Distance(unscaled.MultiplyPoint3x4(v), headCenter);
+        }
+        Matrix4x4 toWorld = meanScaled <= meanUnscaled ? scaled : unscaled;
+
+        float scalp = headRadius * 1.15f;
+        ClothSkinningCoefficient[] coefficients = cloth.coefficients;
+        int fixedCount = 0;
+        float longest = 0f;
+        for (int i = 0; i < vertices.Length && i < coefficients.Length; i++)
+        {
+            float d = Vector3.Distance(toWorld.MultiplyPoint3x4(vertices[i]), headCenter);
+            float max = Mathf.Clamp((d - scalp) * 0.8f, 0f, 0.35f);
+            coefficients[i].maxDistance = max;
+            coefficients[i].collisionSphereDistance = 0f;
+            if (max <= 0f) fixedCount++;
+            longest = Mathf.Max(longest, max);
+        }
+        cloth.coefficients = coefficients;
+        return $"정점 {vertices.Length}개, 머리에 고정 {fixedCount}개, 가장 많이 움직이는 끝 {longest * 100f:0} cm " +
+               $"(좌표 해석: {(toWorld == scaled ? "렌더러 로컬" : "스케일 제외")}, 머리까지 평균 {Mathf.Min(meanScaled, meanUnscaled) / vertices.Length * 100f:0} cm)";
+    }
+
+    // 본 아래 자식으로 구 충돌체를 만든다(있으면 다시 맞춘다). 반지름은 월드 크기로 받아 자식의 스케일로 나눈다.
+    private static SphereCollider EnsureSphere(Transform bone, string name, Vector3 center, float radius)
+    {
+        Transform child = EnsureChild(bone, name);
+        child.position = center;
+        child.rotation = bone.rotation;
+        SphereCollider sphere = child.GetComponent<SphereCollider>();
+        if (sphere == null) sphere = Undo.AddComponent<SphereCollider>(child.gameObject);
+        Undo.RecordObject(sphere, "Setup Rider Hair Cloth");
+        sphere.center = Vector3.zero;
+        sphere.radius = radius / Mathf.Max(1e-4f, child.lossyScale.x);
+        sphere.isTrigger = true;
+        return sphere;
+    }
+
+    // a에서 b까지 이어지는 캡슐(반지름 radius, 월드 크기). 자식의 위쪽(Y)을 a→b로 돌리고 높이는 길이 + 양 끝 반구.
+    private static CapsuleCollider EnsureCapsule(Transform bone, string name, Vector3 a, Vector3 b, float radius)
+    {
+        Transform child = EnsureChild(bone, name);
+        child.position = (a + b) * 0.5f;
+        child.rotation = Quaternion.FromToRotation(Vector3.up, b - a);
+        CapsuleCollider capsule = child.GetComponent<CapsuleCollider>();
+        if (capsule == null) capsule = Undo.AddComponent<CapsuleCollider>(child.gameObject);
+        Undo.RecordObject(capsule, "Setup Rider Hair Cloth");
+        float scale = Mathf.Max(1e-4f, child.lossyScale.x);
+        capsule.center = Vector3.zero;
+        capsule.direction = 1;
+        capsule.radius = radius / scale;
+        capsule.height = (Vector3.Distance(a, b) + radius * 2f) / scale;
+        capsule.isTrigger = true;
+        return capsule;
+    }
+
+    private static Transform EnsureChild(Transform bone, string name)
+    {
+        Transform child = bone.Find(ColliderPrefix + name);
+        if (child == null)
+        {
+            GameObject go = new GameObject(ColliderPrefix + name);
+            Undo.RegisterCreatedObjectUndo(go, "Setup Rider Hair Cloth");
+            child = go.transform;
+            Undo.SetTransformParent(child, bone, "Setup Rider Hair Cloth");
+            child.localScale = Vector3.one;
+        }
+        Undo.RecordObject(child, "Setup Rider Hair Cloth");
+        child.gameObject.layer = 2;   // Ignore Raycast — 기본 레이캐스트가 맞히지 않는다(파일 머리 주석)
+        return child;
+    }
+
+    private static Transform FindChild(Transform root, string name)
+    {
+        if (root == null) return null;
+        foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == name) return t;
+        }
+        return null;
+    }
+}

@@ -311,6 +311,9 @@ public static class TractionRiderFitReport
         ("Hand_L_out", HumanBodyBones.LeftMiddleProximal, new Vector3(-0.45f, 0.05f, 0.05f), Vector3.zero),
         ("Hand_R_above", HumanBodyBones.RightMiddleProximal, new Vector3(0.30f, 0.30f, -0.20f), Vector3.zero),
         ("Rider_L_side", HumanBodyBones.Hips, new Vector3(-2.6f, 0.15f, 0.25f), new Vector3(0f, 0f, 0.25f)),
+        // 추가 생성(15일차): 머리카락 물리(Cloth) 확인용 — 뒤에서, 왼쪽 옆에서.
+        ("Hair_back", HumanBodyBones.Head, new Vector3(0.15f, 0.1f, -1.3f), new Vector3(0f, -0.25f, -0.1f)),
+        ("Hair_L_side", HumanBodyBones.Head, new Vector3(-1.3f, 0.05f, 0f), new Vector3(0f, -0.25f, -0.15f)),
     };
 
     private static void CaptureCloseups(TractionBikeController bike, Animator animator, string folder)
