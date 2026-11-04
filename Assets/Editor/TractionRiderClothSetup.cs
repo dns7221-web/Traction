@@ -101,9 +101,12 @@ public static class TractionRiderClothSetup
             // 수정(15일차, 네 번째): 묶음을 풀어도 서 있을 때 V자 모양 그대로였다(진단 사진). 뒷머리 메시가 머리·등을 감싸는 둥근
             // 껍데기라, 늘어나지 않기(신축 1.0)를 지키면 휠 수가 없다 — 둥근 그릇을 늘리지 않고 접을 수 없는 것과 같다. 신축을 0.6으로
             // 풀어 껍데기가 휘게 하고(길이는 테더가 잡는다), 굽힘은 0.1로.
+            // 수정(15일차, 다섯 번째): 사용자 확인 — 신축 0.6으로 풀었더니 머리를 덮은 부분까지 통째로 움직여 얼굴 쪽으로 쏟아졌다.
+            // 원하는 건 머리 아래로 늘어진 긴 가닥만 움직이는 것. 고정 기준을 머리 본 높이로 바꾸고(SetConstraints), 가닥은 리본처럼
+            // 늘어나지 않고도 휘므로 신축을 0.9로 되돌렸다.
             cloth.useGravity = true;
-            cloth.stretchingStiffness = 0.6f;     // 둥근 껍데기가 휠 수 있을 만큼만 늘어나게
-            cloth.bendingStiffness = 0.1f;        // 중력·몸 기울기에 따라 늘어지고, 물결이 가닥을 따라 흘러가게
+            cloth.stretchingStiffness = 0.9f;     // 가닥이 늘어나 보이지 않게
+            cloth.bendingStiffness = 0.2f;        // 중력·몸 기울기에 따라 늘어지고, 물결이 가닥을 따라 흘러가게
             cloth.damping = 0.2f;                 // 물결이 바로 죽지 않게
             cloth.worldVelocityScale = 0.3f;      // 공기 저항 — 달리면 뒤로 흐르는 정도
             cloth.worldAccelerationScale = 0.3f;  // 노면 잔진동은 덜, 드리프트 전환처럼 큰 움직임은 보이게
@@ -118,7 +121,7 @@ public static class TractionRiderClothSetup
                 new ClothSphereColliderPair(shoulderR),
             };
 
-            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, headRadius)}";
+            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, head.position.y)}";
             EditorUtility.SetDirty(cloth);
             done++;
         }
@@ -131,13 +134,14 @@ public static class TractionRiderClothSetup
                   "씬은 저장하지 않았다(Ctrl+S). Inspector의 Cloth에서 값을 바로 만질 수 있다.");
     }
 
-    // 정점마다 움직여도 되는 거리(Max Distance). 머리 중심에서 두피(머리 반지름 × 1.15)까지는 0, 그 바깥은 두피에서 떨어진 거리의
-    // 거리만큼(끝으로 갈수록 자유롭게, 최대 60 cm).
+    // 정점마다 움직여도 되는 거리(Max Distance). 수정(15일차, 다섯 번째): 머리 본(두개저) 높이보다 위 — 머리를 덮은 부분 — 는 0
+    // (머리에 붙어 있음), 그 아래로 늘어진 가닥은 내려간 만큼(최대 50 cm) 움직인다. 예전 기준(머리 중심에서 두피 반지름 바깥이면
+    // 풀기)은 이 캐릭터의 부피 큰 머리카락에서 머리를 덮은 부분까지 풀어 버렸다. 높이는 설정할 때 자세(Play가 아닐 때의 T자세)로 잰다.
     // cloth.vertices가 어느 좌표계인지는 문서에 분명하지 않아서, 후보 해석 중 머리에 가장 가까운 쪽을 쓴다 — 머리카락 정점은
     // 머리에서 수십 cm 안에 있어야 맞는 해석이다.
     // 수정(15일차): 처음에는 렌더러 로컬(스케일 포함·제외) 둘만 봤는데 둘 다 머리에서 평균 1.7~1.9 m가 나왔다(정점이 발밑 원점
     // 근처 = 다른 본 기준 좌표). 렌더러의 루트 본 기준 해석을 후보에 더했다.
-    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float headRadius)
+    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float hangStartY)
     {
         Vector3[] vertices = cloth.vertices;
         if (vertices == null || vertices.Length == 0) return "정점 없음 — 건너뜀";
@@ -175,18 +179,17 @@ public static class TractionRiderClothSetup
         Matrix4x4 toWorld = candidates[best].Matrix;
         if (bestMean > 0.6f) return $"정점 좌표계를 못 맞춤(가장 가까운 해석도 머리까지 평균 {bestMean * 100f:0} cm) — 건너뜀";
 
-        float scalp = headRadius * 1.15f;
         ClothSkinningCoefficient[] coefficients = cloth.coefficients;
         int fixedCount = 0;
         float longest = 0f;
         for (int i = 0; i < vertices.Length && i < coefficients.Length; i++)
         {
-            float d = Vector3.Distance(toWorld.MultiplyPoint3x4(vertices[i]), headCenter);
             // 수정(15일차): 두피에서 떨어진 거리의 80%(최대 35 cm) → 50%(최대 15 cm). 크게 움직일수록 번잡해 보였다(사용자 녹화).
             // 수정(15일차, 두 번째): 덜컹임 원인(노면 계단)을 고친 뒤에는 오히려 너무 작게 떨었다 — 펄럭일 폭을 60%(최대 25 cm)로.
-            // 수정(15일차, 세 번째): 드리프트로 몸을 눕혀도 머리카락이 원래 모양 그대로였다(사용자 확인) — 25 cm 묶음을 거의 풀었다
-            // (두피에서 떨어진 거리만큼, 최대 60 cm). 길이는 테더(useTethers)가, 몸을 뚫지 않는 건 충돌체가 맡는다.
-            float max = Mathf.Clamp(d - scalp, 0f, 0.6f);
+            // 수정(15일차, 세 번째): 드리프트로 몸을 눕혀도 머리카락이 원래 모양 그대로였다(사용자 확인) — 거의 풀었다(최대 60 cm).
+            // 수정(15일차, 다섯 번째): 기준을 "머리 중심에서 거리" → "머리 본 높이 아래로 내려간 거리"로(함수 머리 주석). 최대 50 cm.
+            float below = hangStartY - toWorld.MultiplyPoint3x4(vertices[i]).y;
+            float max = Mathf.Clamp(below, 0f, 0.5f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;
