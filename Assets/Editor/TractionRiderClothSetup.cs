@@ -98,9 +98,12 @@ public static class TractionRiderClothSetup
             // 수정(15일차, 세 번째): 사용자 평 — 드리프트로 몸을 좌우로 눕혀도 머리카락이 처음 모양 그대로 같이 기울기만 한다.
             // 끝을 25 cm 안에 묶어 두고(SetConstraints) 굽힘 강성으로 원래 모양을 지키게 해서, 중력 쪽으로 늘어질 수가 없었다.
             // 굽힘을 0.3으로 낮춰 중력에 따라 늘어지게 하고, 폭은 거의 풀었다(아래). 길이는 테더가 지킨다.
+            // 수정(15일차, 네 번째): 묶음을 풀어도 서 있을 때 V자 모양 그대로였다(진단 사진). 뒷머리 메시가 머리·등을 감싸는 둥근
+            // 껍데기라, 늘어나지 않기(신축 1.0)를 지키면 휠 수가 없다 — 둥근 그릇을 늘리지 않고 접을 수 없는 것과 같다. 신축을 0.6으로
+            // 풀어 껍데기가 휘게 하고(길이는 테더가 잡는다), 굽힘은 0.1로.
             cloth.useGravity = true;
-            cloth.stretchingStiffness = 1f;       // 늘어나지 않게
-            cloth.bendingStiffness = 0.3f;        // 중력·몸 기울기에 따라 늘어지고, 물결이 가닥을 따라 흘러가게
+            cloth.stretchingStiffness = 0.6f;     // 둥근 껍데기가 휠 수 있을 만큼만 늘어나게
+            cloth.bendingStiffness = 0.1f;        // 중력·몸 기울기에 따라 늘어지고, 물결이 가닥을 따라 흘러가게
             cloth.damping = 0.2f;                 // 물결이 바로 죽지 않게
             cloth.worldVelocityScale = 0.3f;      // 공기 저항 — 달리면 뒤로 흐르는 정도
             cloth.worldAccelerationScale = 0.3f;  // 노면 잔진동은 덜, 드리프트 전환처럼 큰 움직임은 보이게
