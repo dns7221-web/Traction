@@ -63,9 +63,12 @@ public static class TractionRiderClothSetup
         float headRadius = Vector3.Distance(head.position, headEnd.position) * 0.5f;
         float shoulder = Vector3.Distance(armL.position, armR.position);
         SphereCollider headSphere = EnsureSphere(head, "Head", headCenter, headRadius);
-        CapsuleCollider torso = EnsureCapsule(spine, "Torso", spine.position, neck.position, shoulder / 3f);
-        Vector3 back = -animator.transform.forward;
-        SphereCollider hipSphere = EnsureSphere(hips, "Hips", hips.position + back * shoulder * 0.15f, shoulder * 0.5f);
+        // 수정(15일차): 몸통 반지름을 어깨 폭의 1/3 → 0.22로 줄이고 엉덩이 구는 없앴다. 사용자 녹화에서 뒷머리가 날개처럼 양옆으로
+        // 펴졌다 쏠렸다를 반복했는데, 충돌체가 머리카락의 원래 자리(스킨 위치)까지 파고들어 끝을 계속 옆으로 밀어낸 탓이다.
+        // 움직일 수 있는 거리를 줄였으니(아래 SetConstraints) 엉덩이까지 막을 필요도 없다.
+        CapsuleCollider torso = EnsureCapsule(spine, "Torso", spine.position, neck.position, shoulder * 0.22f);
+        Transform oldHips = hips.Find(ColliderPrefix + "Hips");
+        if (oldHips != null) Undo.DestroyObjectImmediate(oldHips.gameObject);
 
         // 2) 머리카락 메시마다 Cloth.
         int done = 0;
@@ -78,21 +81,18 @@ public static class TractionRiderClothSetup
             if (cloth == null) cloth = Undo.AddComponent<Cloth>(skin.gameObject);
             Undo.RecordObject(cloth, "Setup Rider Hair Cloth");
 
-            // 머리카락은 늘어나지 않고(신축 0.95) 적당히 휘며(굽힘 0.5), 흔들림은 금방 잦아든다(감쇠 0.2).
+            // 수정(15일차): 처음 값(굽힘 0.5, 감쇠 0.2, 공기 저항 0.5, 관성 1)은 사용자 녹화에서 너무 번잡했다 — 시속 100 km의 공기 저항이
+            // 머리카락을 허용 거리 끝까지 밀어붙여 거기서 파닥거렸다. 한 덩어리로 뒤로 흐르며 천천히 흔들리게 바꿨다.
             cloth.useGravity = true;
-            cloth.stretchingStiffness = 0.95f;
-            cloth.bendingStiffness = 0.5f;
-            cloth.damping = 0.2f;
-            cloth.worldVelocityScale = 0.5f;      // 공기 저항 — 시속 100 km에서 뒤로 날리는 정도
-            cloth.worldAccelerationScale = 1f;    // 가속·제동·코너의 관성은 그대로
+            cloth.stretchingStiffness = 1f;       // 늘어나지 않게
+            cloth.bendingStiffness = 0.9f;        // 가닥이 꺾이지 않고 한 덩어리로 휘게
+            cloth.damping = 0.5f;                 // 흔들림이 금방 잦아들게
+            cloth.worldVelocityScale = 0.1f;      // 공기 저항 — 달리면 살짝 뒤로 흐르는 정도
+            cloth.worldAccelerationScale = 0.5f;  // 가속·제동·코너의 관성은 반만(서스펜션 떨림이 그대로 오지 않게)
             cloth.friction = 0.5f;
             cloth.useTethers = true;              // 끝이 고정점에서 너무 멀리 늘어나지 않게
             cloth.capsuleColliders = new[] { torso };
-            cloth.sphereColliders = new[]
-            {
-                new ClothSphereColliderPair(headSphere),
-                new ClothSphereColliderPair(hipSphere),
-            };
+            cloth.sphereColliders = new[] { new ClothSphereColliderPair(headSphere) };
 
             notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, headRadius)}";
             EditorUtility.SetDirty(cloth);
@@ -100,12 +100,12 @@ public static class TractionRiderClothSetup
         }
 
         Debug.Log($"[Traction] 머리카락 Cloth 설정 {done}개 — 충돌체: 머리 구(반지름 {headRadius * 100f:0} cm), " +
-                  $"몸통 캡슐(반지름 {shoulder / 3f * 100f:0} cm), 엉덩이 구(반지름 {shoulder * 0.5f * 100f:0} cm){notes}\n" +
+                  $"몸통 캡슐(반지름 {shoulder * 0.22f * 100f:0} cm){notes}\n" +
                   "씬은 저장하지 않았다(Ctrl+S). Inspector의 Cloth에서 값을 바로 만질 수 있다.");
     }
 
     // 정점마다 움직여도 되는 거리(Max Distance). 머리 중심에서 두피(머리 반지름 × 1.15)까지는 0, 그 바깥은 두피에서 떨어진 거리의
-    // 80%(끝으로 갈수록 많이 흔들림, 최대 35 cm).
+    // 50%(끝으로 갈수록 많이 흔들림, 최대 15 cm).
     // cloth.vertices가 어느 좌표계인지는 문서에 분명하지 않아서, 후보 해석 중 머리에 가장 가까운 쪽을 쓴다 — 머리카락 정점은
     // 머리에서 수십 cm 안에 있어야 맞는 해석이다.
     // 수정(15일차): 처음에는 렌더러 로컬(스케일 포함·제외) 둘만 봤는데 둘 다 머리에서 평균 1.7~1.9 m가 나왔다(정점이 발밑 원점
@@ -155,7 +155,8 @@ public static class TractionRiderClothSetup
         for (int i = 0; i < vertices.Length && i < coefficients.Length; i++)
         {
             float d = Vector3.Distance(toWorld.MultiplyPoint3x4(vertices[i]), headCenter);
-            float max = Mathf.Clamp((d - scalp) * 0.8f, 0f, 0.35f);
+            // 수정(15일차): 두피에서 떨어진 거리의 80%(최대 35 cm) → 50%(최대 15 cm). 크게 움직일수록 번잡해 보였다(사용자 녹화).
+            float max = Mathf.Clamp((d - scalp) * 0.5f, 0f, 0.15f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;
