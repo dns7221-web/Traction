@@ -9,7 +9,7 @@ using UnityEngine;
 //   - 중력: useGravity
 //   - 관성(가속·제동·코너에서 흔들림): worldAccelerationScale
 //   - 공기 저항(빨리 달릴수록 뒤로 날림): worldVelocityScale — 유니티 문서가 "SkinnedMeshRenderer의 공기 마찰"이라고 부르는 값
-//   - 몸을 뚫지 않게: 머리 구, 몸통 캡슐 충돌체(sphereColliders, capsuleColliders)
+//   - 몸을 뚫지 않게: 머리 구, 가슴·엉덩이 구 쌍(몸통), 양 어깨 구(sphereColliders — ClothSphereColliderPair)
 // 이 파일이 하는 일은 설정뿐이다. Cloth를 손으로 설정하면 정점마다 "얼마나 움직여도 되는가"(Max Distance)를 붓으로 칠해야 하는데,
 // 그건 재현이 안 되고 캐릭터를 바꾸면 처음부터 다시 해야 한다. 그래서 정점이 머리 중심에서 얼마나 먼지로 정한다 — 두피 근처는 0
 // (스킨 그대로, 머리에 붙어 있음), 멀어질수록 크게(끝으로 갈수록 많이 흔들림).
@@ -65,10 +65,19 @@ public static class TractionRiderClothSetup
         SphereCollider headSphere = EnsureSphere(head, "Head", headCenter, headRadius);
         // 수정(15일차): 몸통 반지름을 어깨 폭의 1/3 → 0.22로 줄이고 엉덩이 구는 없앴다. 사용자 녹화에서 뒷머리가 날개처럼 양옆으로
         // 펴졌다 쏠렸다를 반복했는데, 충돌체가 머리카락의 원래 자리(스킨 위치)까지 파고들어 끝을 계속 옆으로 밀어낸 탓이다.
-        // 움직일 수 있는 거리를 줄였으니(아래 SetConstraints) 엉덩이까지 막을 필요도 없다.
-        CapsuleCollider torso = EnsureCapsule(spine, "Torso", spine.position, neck.position, shoulder * 0.22f);
-        Transform oldHips = hips.Find(ColliderPrefix + "Hips");
-        if (oldHips != null) Undo.DestroyObjectImmediate(oldHips.gameObject);
+        // 수정(15일차, 세 번째): 몸통 캡슐 → 가슴 구·엉덩이 구를 잇는 쌍(ClothSphereColliderPair, Cloth 내장 — 두 구 사이를 원뿔로 잇는다).
+        // 머리카락을 풀어 주면(아래 SetConstraints) 드리프트로 몸을 눕힐 때 등·어깨에 닿는데, 척추 아래 본에 고정된 막대 캡슐은 앉은
+        // 자세에서 윗등과 어긋났다. 두 구가 각자 가슴·엉덩이 본에 붙으면 척추가 굽어도 등을 따라간다. 구는 본 위치(몸 한가운데)에 두고
+        // 반지름을 어깨 폭의 0.3으로 — 등 겉면 안쪽에 머물러 머리카락의 원래 자리를 밀어내지 않게. 어깨에도 작은 구를 단다.
+        Transform chest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+        if (chest == null) chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+        if (chest == null) chest = spine;
+        Transform oldTorso = spine.Find(ColliderPrefix + "Torso");
+        if (oldTorso != null) Undo.DestroyObjectImmediate(oldTorso.gameObject);
+        SphereCollider chestSphere = EnsureSphere(chest, "Chest", chest.position, shoulder * 0.3f);
+        SphereCollider hipSphere = EnsureSphere(hips, "Hips", hips.position, shoulder * 0.3f);
+        SphereCollider shoulderL = EnsureSphere(armL, "Shoulder", armL.position, shoulder * 0.15f);
+        SphereCollider shoulderR = EnsureSphere(armR, "Shoulder", armR.position, shoulder * 0.15f);
 
         // 2) 머리카락 메시마다 Cloth.
         int done = 0;
@@ -86,16 +95,25 @@ public static class TractionRiderClothSetup
             // 수정(15일차, 두 번째): 노면 계단을 고친 뒤 사용자 평 — 평지에서는 잘게 떨기만 하고("퍼퍼퍼"), 큰 덜컹임에서만 펄럭인다.
             // 원하는 건 깃발처럼 크고 느리게 물결치는 것("펄럭펄럭"). 잔진동은 덜 받게(관성 0.2), 물결은 잘 생기고 오래 가게(굽힘 0.5,
             // 감쇠 0.25), 달리면 더 뒤로 흐르게(공기 저항 0.3) 했다. 물결을 일으키는 돌풍은 TractionClothWind가 속도에 맞춰 넣는다.
+            // 수정(15일차, 세 번째): 사용자 평 — 드리프트로 몸을 좌우로 눕혀도 머리카락이 처음 모양 그대로 같이 기울기만 한다.
+            // 끝을 25 cm 안에 묶어 두고(SetConstraints) 굽힘 강성으로 원래 모양을 지키게 해서, 중력 쪽으로 늘어질 수가 없었다.
+            // 굽힘을 0.3으로 낮춰 중력에 따라 늘어지게 하고, 폭은 거의 풀었다(아래). 길이는 테더가 지킨다.
             cloth.useGravity = true;
             cloth.stretchingStiffness = 1f;       // 늘어나지 않게
-            cloth.bendingStiffness = 0.5f;        // 물결이 가닥을 따라 흘러가게
-            cloth.damping = 0.25f;                // 물결이 바로 죽지 않게
+            cloth.bendingStiffness = 0.3f;        // 중력·몸 기울기에 따라 늘어지고, 물결이 가닥을 따라 흘러가게
+            cloth.damping = 0.2f;                 // 물결이 바로 죽지 않게
             cloth.worldVelocityScale = 0.3f;      // 공기 저항 — 달리면 뒤로 흐르는 정도
-            cloth.worldAccelerationScale = 0.2f;  // 노면 잔진동이 그대로 떨림이 되지 않게(가속·제동·코너의 관성은 남는다)
+            cloth.worldAccelerationScale = 0.3f;  // 노면 잔진동은 덜, 드리프트 전환처럼 큰 움직임은 보이게
             cloth.friction = 0.5f;
-            cloth.useTethers = true;              // 끝이 고정점에서 너무 멀리 늘어나지 않게
-            cloth.capsuleColliders = new[] { torso };
-            cloth.sphereColliders = new[] { new ClothSphereColliderPair(headSphere) };
+            cloth.useTethers = true;              // 끝이 고정점에서 너무 멀리 늘어나지 않게(풀어 준 대신 길이는 이것이 지킨다)
+            cloth.capsuleColliders = new CapsuleCollider[0];
+            cloth.sphereColliders = new[]
+            {
+                new ClothSphereColliderPair(headSphere),
+                new ClothSphereColliderPair(chestSphere, hipSphere),   // 두 구 사이를 원뿔로 이은 몸통
+                new ClothSphereColliderPair(shoulderL),
+                new ClothSphereColliderPair(shoulderR),
+            };
 
             notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, headRadius)}";
             EditorUtility.SetDirty(cloth);
@@ -106,12 +124,12 @@ public static class TractionRiderClothSetup
         if (animator.GetComponent<TractionClothWind>() == null) Undo.AddComponent<TractionClothWind>(animator.gameObject);
 
         Debug.Log($"[Traction] 머리카락 Cloth 설정 {done}개 — 충돌체: 머리 구(반지름 {headRadius * 100f:0} cm), " +
-                  $"몸통 캡슐(반지름 {shoulder * 0.22f * 100f:0} cm){notes}\n" +
+                  $"가슴·엉덩이 구 쌍(반지름 {shoulder * 0.3f * 100f:0} cm), 어깨 구(반지름 {shoulder * 0.15f * 100f:0} cm){notes}\n" +
                   "씬은 저장하지 않았다(Ctrl+S). Inspector의 Cloth에서 값을 바로 만질 수 있다.");
     }
 
     // 정점마다 움직여도 되는 거리(Max Distance). 머리 중심에서 두피(머리 반지름 × 1.15)까지는 0, 그 바깥은 두피에서 떨어진 거리의
-    // 60%(끝으로 갈수록 많이 흔들림, 최대 25 cm).
+    // 거리만큼(끝으로 갈수록 자유롭게, 최대 60 cm).
     // cloth.vertices가 어느 좌표계인지는 문서에 분명하지 않아서, 후보 해석 중 머리에 가장 가까운 쪽을 쓴다 — 머리카락 정점은
     // 머리에서 수십 cm 안에 있어야 맞는 해석이다.
     // 수정(15일차): 처음에는 렌더러 로컬(스케일 포함·제외) 둘만 봤는데 둘 다 머리에서 평균 1.7~1.9 m가 나왔다(정점이 발밑 원점
@@ -163,7 +181,9 @@ public static class TractionRiderClothSetup
             float d = Vector3.Distance(toWorld.MultiplyPoint3x4(vertices[i]), headCenter);
             // 수정(15일차): 두피에서 떨어진 거리의 80%(최대 35 cm) → 50%(최대 15 cm). 크게 움직일수록 번잡해 보였다(사용자 녹화).
             // 수정(15일차, 두 번째): 덜컹임 원인(노면 계단)을 고친 뒤에는 오히려 너무 작게 떨었다 — 펄럭일 폭을 60%(최대 25 cm)로.
-            float max = Mathf.Clamp((d - scalp) * 0.6f, 0f, 0.25f);
+            // 수정(15일차, 세 번째): 드리프트로 몸을 눕혀도 머리카락이 원래 모양 그대로였다(사용자 확인) — 25 cm 묶음을 거의 풀었다
+            // (두피에서 떨어진 거리만큼, 최대 60 cm). 길이는 테더(useTethers)가, 몸을 뚫지 않는 건 충돌체가 맡는다.
+            float max = Mathf.Clamp(d - scalp, 0f, 0.6f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;
@@ -187,24 +207,6 @@ public static class TractionRiderClothSetup
         sphere.radius = radius / Mathf.Max(1e-4f, child.lossyScale.x);
         sphere.isTrigger = true;
         return sphere;
-    }
-
-    // a에서 b까지 이어지는 캡슐(반지름 radius, 월드 크기). 자식의 위쪽(Y)을 a→b로 돌리고 높이는 길이 + 양 끝 반구.
-    private static CapsuleCollider EnsureCapsule(Transform bone, string name, Vector3 a, Vector3 b, float radius)
-    {
-        Transform child = EnsureChild(bone, name);
-        child.position = (a + b) * 0.5f;
-        child.rotation = Quaternion.FromToRotation(Vector3.up, b - a);
-        CapsuleCollider capsule = child.GetComponent<CapsuleCollider>();
-        if (capsule == null) capsule = Undo.AddComponent<CapsuleCollider>(child.gameObject);
-        Undo.RecordObject(capsule, "Setup Rider Hair Cloth");
-        float scale = Mathf.Max(1e-4f, child.lossyScale.x);
-        capsule.center = Vector3.zero;
-        capsule.direction = 1;
-        capsule.radius = radius / scale;
-        capsule.height = (Vector3.Distance(a, b) + radius * 2f) / scale;
-        capsule.isTrigger = true;
-        return capsule;
     }
 
     private static Transform EnsureChild(Transform bone, string name)
