@@ -189,30 +189,42 @@ public static class TractionRiderFitReport
         Vector3[] deepestAt = new Vector3[GroupNames.Length];
         int unreadable = 0;
 
+        // 수정(15일차): 본 가중치를 못 읽는 메시(라이더 메시 30개 전부 Read/Write 꺼짐)는 정점을 가장 가까운 뼈 마디의 부위로 친다.
+        List<(Vector3 A, Vector3 B, int Group)> segments = BoneSegments(animator, frame);
+        Dictionary<string, (int Count, float Depth)> perMesh = new Dictionary<string, (int, float)>();
+
         Mesh baked = new Mesh();
         foreach (SkinnedMeshRenderer skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
             Mesh shared = skin.sharedMesh;
             if (shared == null) continue;
-            skin.BakeMesh(baked, true);
+            // 수정(15일차): useScale을 false로. true로 구우면 렌더러 스케일이 이미 들어간 로컬 좌표가 나오는데, 그것을 스케일 없는
+            // TRS로 올려서 정점이 안장 아래 1.5 m까지 흩어졌다. false면 렌더러 위치·회전 기준의 월드 크기 좌표다.
+            skin.BakeMesh(baked, false);
             Vector3[] vertices = baked.vertices;
 
-            // 정점별 부위. 본 가중치를 못 읽으면(메시 Read/Write 꺼짐) 전부 "기타"로 둔다.
+            // 정점별 부위. 본 가중치를 못 읽으면(메시 Read/Write 꺼짐) 가장 가까운 뼈 마디로 정한다.
             BoneWeight[] weights = shared.isReadable ? shared.boneWeights : new BoneWeight[0];
             Transform[] bones = skin.bones;
             int[] boneGroup = new int[bones.Length];
             for (int i = 0; i < bones.Length; i++) boneGroup[i] = GroupOf(bones[i], humanoid);
             if (weights.Length != vertices.Length) unreadable++;
+            bool skirtMesh = skin.name.Contains("Skirt");
 
-            // BakeMesh(useScale: true)의 결과는 렌더러 위치·회전 기준(스케일은 이미 들어감)이다.
             Matrix4x4 toBike = frame.worldToLocalMatrix * Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
             for (int i = 0; i < vertices.Length; i++)
             {
                 Vector3 p = toBike.MultiplyPoint3x4(vertices[i]);
                 if (!surface.TryGetTop(p.x, p.z, out float top)) continue;
-                int group = weights.Length == vertices.Length && weights[i].boneIndex0 < boneGroup.Length
-                    ? boneGroup[weights[i].boneIndex0] : GroupOther;
+                int group = skirtMesh ? GroupSkirt
+                    : weights.Length == vertices.Length && weights[i].boneIndex0 < boneGroup.Length ? boneGroup[weights[i].boneIndex0]
+                    : NearestGroup(p, segments);
                 float d = p.y - top;
+                if (d < -0.01f)
+                {
+                    perMesh.TryGetValue(skin.name, out (int Count, float Depth) m);
+                    perMesh[skin.name] = (m.Count + 1, Mathf.Min(m.Depth, d));
+                }
 
                 int slice = Mathf.FloorToInt((p.z - seat.z - sliceStart) / sliceSize);
                 if (slice >= 0 && slice < sliceCount && d < lowest[group, slice]) lowest[group, slice] = d;
@@ -234,7 +246,15 @@ public static class TractionRiderFitReport
         text.AppendLine(surface.TryGetTop(hips.x, hips.z, out float underHips)
             ? $"엉덩이 본 바로 아래 차체 윗면: 본이 {(hips.y - underHips) * 100f:0.0} cm 위 (앵커 기준 윗면 높이 {(underHips - seat.y) * 100f:0.0} cm)"
             : "엉덩이 본 바로 아래에 차체 윗면이 없다");
-        if (unreadable > 0) text.AppendLine($"    본 가중치를 못 읽은 스킨 메시 {unreadable}개(전부 '기타'로 셈)");
+        if (unreadable > 0) text.AppendLine($"    본 가중치를 못 읽은 스킨 메시 {unreadable}개(가장 가까운 뼈 마디로 부위를 정함)");
+
+        // 추가 생성(15일차): 안장 높이 맞추기(TractionRiderReach 0단계)가 한 일.
+        TractionRiderReach reach = animator.GetComponent<TractionRiderReach>();
+        if (reach != null)
+        {
+            text.AppendLine($"안장 높이 맞추기: 올린 높이 {reach.SeatLift * 100f:0.0} cm, 엉덩이 아랫면 점 {reach.ContactPointCount}개, " +
+                            $"엉덩이 본에서 아랫면까지 {reach.ContactDepth * 100f:0.0} cm, 쓴 메시: {reach.ContactMeshes}");
+        }
 
         text.AppendLine("몸과 차체 윗면 사이(cm; 음수 = 차체 안으로 들어간 깊이, 양수 = 떠 있음; 앞뒤 5 cm 칸마다 부위별 가장 낮은 정점):");
         StringBuilder header = new StringBuilder("    앞 cm | 윗면(중심선)");
@@ -263,6 +283,65 @@ public static class TractionRiderFitReport
             Vector3 at = deepestAt[g] * 100f;
             text.AppendLine($"    {GroupNames[g]}: {insideCount[g]}개, 최대 {-deepest[g] * 100f:0.0} cm (오른쪽 {at.x:0}, 위 {at.y:0}, 앞 {at.z:0})");
         }
+        // 추가 생성(15일차): 메시별로도 본다. 어느 옷·몸 메시가 들어갔는지 이름으로 바로 알 수 있다.
+        List<KeyValuePair<string, (int Count, float Depth)>> meshes = new List<KeyValuePair<string, (int Count, float Depth)>>(perMesh);
+        meshes.Sort((a, b) => b.Value.Count.CompareTo(a.Value.Count));
+        for (int i = 0; i < Mathf.Min(8, meshes.Count); i++)
+        {
+            text.AppendLine($"    메시 '{meshes[i].Key}': {meshes[i].Value.Count}개, 최대 {-meshes[i].Value.Depth * 100f:0.0} cm");
+        }
+    }
+
+    // 추가 생성(15일차): 부위를 가를 뼈 마디(바이크 로컬). 엉덩이는 골반 가운데에서 척추·양 허벅지 뿌리로 가는 세 마디다 —
+    // 앉은 엉덩이 살은 골반 아래·뒤에 있어서 척추 쪽 마디 하나로는 허벅지 마디가 더 가깝게 잡힌다.
+    private static readonly (HumanBodyBones A, HumanBodyBones B, int Group)[] SegmentBones =
+    {
+        (HumanBodyBones.Hips, HumanBodyBones.Spine, GroupHips),
+        (HumanBodyBones.Hips, HumanBodyBones.LeftUpperLeg, GroupHips),
+        (HumanBodyBones.Hips, HumanBodyBones.RightUpperLeg, GroupHips),
+        (HumanBodyBones.Spine, HumanBodyBones.Chest, GroupTorso),
+        (HumanBodyBones.Chest, HumanBodyBones.Neck, GroupTorso),
+        (HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, GroupThigh),
+        (HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, GroupThigh),
+        (HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, GroupShin),
+        (HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, GroupShin),
+        (HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes, GroupShin),
+        (HumanBodyBones.RightFoot, HumanBodyBones.RightToes, GroupShin),
+        (HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, GroupUpper),
+        (HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, GroupUpper),
+        (HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, GroupUpper),
+        (HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, GroupUpper),
+        (HumanBodyBones.Neck, HumanBodyBones.Head, GroupUpper),
+    };
+
+    private static List<(Vector3 A, Vector3 B, int Group)> BoneSegments(Animator animator, Transform frame)
+    {
+        List<(Vector3, Vector3, int)> list = new List<(Vector3, Vector3, int)>();
+        foreach ((HumanBodyBones a, HumanBodyBones b, int group) in SegmentBones)
+        {
+            Transform ta = animator.GetBoneTransform(a), tb = animator.GetBoneTransform(b);
+            if (ta == null || tb == null) continue;   // 이 아바타에 없는 본(예: Chest 없음)은 건너뛴다
+            list.Add((frame.InverseTransformPoint(ta.position), frame.InverseTransformPoint(tb.position), group));
+        }
+        return list;
+    }
+
+    private static int NearestGroup(Vector3 p, List<(Vector3 A, Vector3 B, int Group)> segments)
+    {
+        int best = GroupOther;
+        float bestSqr = float.MaxValue;
+        foreach ((Vector3 a, Vector3 b, int group) in segments)
+        {
+            Vector3 ab = b - a;
+            float t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+            float sqr = (a + ab * t - p).sqrMagnitude;
+            if (sqr < bestSqr)
+            {
+                bestSqr = sqr;
+                best = group;
+            }
+        }
+        return best;
     }
 
     // 본이 어느 부위인가: 이름에 Skirt가 있으면 치마, 아니면 부모로 올라가며 처음 만나는 휴머노이드 본의 부위.

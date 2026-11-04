@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Animations.Rigging;
 
@@ -10,6 +11,10 @@ using UnityEngine.Animations.Rigging;
 //
 // 사람은 이럴 때 팔만 뻗지 않는다. 엉덩이를 안장 앞으로 당겨 앉고, 필요하면 상체를 기울이고, 어깨를 내민다.
 // 이 컴포넌트가 그것을 한다. 게임에서 "전신 IK"(손이 몸통을 끌어당기는 IK)가 하는 일을 필요한 만큼만 직접 푼 것이다.
+// 0) (15일차 추가) 엉덩이를 안장 윗면에 앉힌다. 바이크 메시로 잰 윗면(TractionSeatSurface) 위에 라이더 엉덩이 아랫면이
+//    닿는 높이를 매 프레임 구한다. 탈 때 엉덩이 본을 안장 앵커에 맞추는 것만으로는 본이 윗면보다 10 cm 아래에 있었다 —
+//    엉덩이 살까지 치면 몸이 안장 속으로 20 cm 들어갔다(사용자 확인, 진단 수치). 당겨 앉을 때도 그 자리의 윗면을 따라가므로,
+//    앞으로 갈수록 탱크가 올라오면 엉덩이도 올라가야 한다. maxSeatClimb보다 더 올라가야 하는 곳(탱크 시작)부터는 당기지 않는다.
 // 1) 안장 위 미끄러지기(0 ~ maxSeatSlide)와 상체 기울기(−maxLeanBack ~ +maxLeanForward)를 격자로 훑어, 두 손이 다
 //    targetReach 안에 들어오는 조합 중 자세 변화가 가장 작은 것을 고른다. 기울기는 비싸게, 미끄러지기는 싸게 친다 —
 //    처음에는 같은 무게로 쳤더니 상체를 22° 더 숙여 머리가 핸들 뒤로 숨는 스포츠 바이크 자세가 나왔다(사용자 확인).
@@ -26,6 +31,7 @@ using UnityEngine.Animations.Rigging;
 // 할 수 없는 루트 이동이기도 하다. 계산은 격자 몇백 칸의 거리 계산뿐이라 비용이 거의 없다.
 //
 // 라이더 IK 리그의 가중치(탑승할 때 0 → 1로 페이드)를 그대로 따른다. 걸어 다닐 때는 아무것도 하지 않는다.
+// 단, 0)의 안장 높이는 리그 가중치와 상관없이 탄 순간부터 건다 — 리그가 페이드되는 동안 몸이 안장 속에 있다가 떠오르면 안 된다.
 // TractionRideController가 시작할 때 라이더에 없으면 붙인다(씬 파일 변경 없음).
 [RequireComponent(typeof(Animator))]
 public class TractionRiderReach : MonoBehaviour
@@ -47,6 +53,20 @@ public class TractionRiderReach : MonoBehaviour
     [Tooltip("상체 기울기만큼 머리를 반대로 돌리는 비율. 1이면 시선이 모캡 그대로, 0이면 상체와 같이 숙인다.")]
     [SerializeField, Range(0f, 1f)] private float headCounter = 0.9f;
 
+    // 추가 생성(15일차): 안장 윗면에 앉히기.
+    [Header("안장에 앉기")]
+    [Tooltip("엉덩이 아랫면을 바이크 메시로 잰 안장 윗면에 맞춘다. 끄면 탈 때 안장 앵커에 맞춘 높이 그대로.")]
+    [SerializeField] private bool sitOnSeatSurface = true;
+    [Tooltip("엉덩이가 안장 쿠션에 눌려 들어가는 깊이(m). 0이면 살이 면에 딱 닿는다.")]
+    [SerializeField] private float seatSink = 0.01f;
+    [Tooltip("당겨 앉으면서 엉덩이가 이만큼 넘게 올라가야 하는 곳(탱크가 시작되는 곳)부터는 더 당기지 않는다(m).")]
+    [SerializeField] private float maxSeatClimb = 0.03f;
+    [Tooltip("엉덩이 아랫면으로 볼 범위: 엉덩이 본에서 좌우(m). 이보다 바깥은 안장 옆으로 내려오는 허벅지 바깥쪽이다.")]
+    [SerializeField] private float contactHalfWidth = 0.12f;
+    [Tooltip("엉덩이 아랫면으로 볼 범위: 엉덩이 본에서 뒤 / 앞(m). 앞쪽은 허벅지 안쪽 뿌리까지 넣는다.")]
+    [SerializeField] private float contactBack = 0.15f;
+    [SerializeField] private float contactAhead = 0.15f;
+
     [Header("발판")]
     [Tooltip("발목을 발판 소켓보다 더 올리는 높이(m). 소켓은 발판 위 6 cm(발목 높이)지만, 발을 앞으로 뻗으면 신발 바닥이 더 내려간다.")]
     [SerializeField] private float pegLift = 0.04f;
@@ -67,6 +87,7 @@ public class TractionRiderReach : MonoBehaviour
     private Rig rig;
     private TractionRideController rideController;
     private Transform root;          // 안장에 붙는 라이더 루트(미끄러지기를 거는 대상)
+    private Transform hips;          // 추가 생성(15일차): 안장 높이를 맞추는 기준 본
     private Transform[] spine;       // 아래에서 위로: Spine, Chest, UpperChest(있으면)
     private Transform head;
     private Limb leftArm, rightArm, leftLeg, rightLeg;
@@ -76,11 +97,34 @@ public class TractionRiderReach : MonoBehaviour
     private float lean, leanVelocity;
     private float slide, slideVelocity;
 
+    // 추가 생성(15일차): 안장 윗면 지도와 엉덩이 아랫면. 탈 때(바이크가 바뀔 때) 한 번 잰다.
+    private TractionSeatSurface seatSurface;
+    private bool seatMeasured;                 // 이번 탑승에서 재 봤는지(실패해도 매 프레임 다시 재지 않게)
+    private Vector2[] contactXZ;               // 엉덩이 본 기준(바이크 축) 아랫면 점의 좌우·앞뒤 위치
+    private float[] contactY;                  // 그 점의 높이(엉덩이 본 기준, 음수 = 본 아래)
+    private string contactMeshes = "";
+    // 지난 프레임에 루트에 건 이동(바이크 축). 이번 프레임 엉덩이 위치에서 이것을 빼면 "아무것도 안 건" 자리가 나온다.
+    private float appliedSlide, appliedLift;
+
     // 진단용: 지금 고른 기울기·미끄러짐. Report Rider Fit이 읽는다.
     public float Lean => lean;
     public float SeatSlide => slide;
     public Vector3 BaseLocalPosition => baseLocalPosition;
     public Vector3 RootLocalPosition => root != null ? root.localPosition : Vector3.zero;
+    // 추가 생성(15일차): 안장 윗면에 맞추느라 올린 높이(m, 음수면 내림)와 엉덩이 아랫면 측정 결과.
+    public float SeatLift => appliedLift;
+    public int ContactPointCount => contactY != null ? contactY.Length : 0;
+    public float ContactDepth
+    {
+        get
+        {
+            if (contactY == null || contactY.Length == 0) return 0f;
+            float lowest = 0f;
+            foreach (float y in contactY) lowest = Mathf.Min(lowest, y);
+            return -lowest;
+        }
+    }
+    public string ContactMeshes => contactMeshes;
 
     private void Awake()
     {
@@ -89,6 +133,7 @@ public class TractionRiderReach : MonoBehaviour
         rideController = GetComponentInParent<TractionRideController>();
         root = rideController != null ? rideController.transform : transform;
 
+        hips = animator.GetBoneTransform(HumanBodyBones.Hips);
         Transform s = animator.GetBoneTransform(HumanBodyBones.Spine);
         Transform c = animator.GetBoneTransform(HumanBodyBones.Chest);
         Transform u = animator.GetBoneTransform(HumanBodyBones.UpperChest);
@@ -103,7 +148,7 @@ public class TractionRiderReach : MonoBehaviour
                             HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes);
         rightLeg = BuildLimb(animator, 1f, null, HumanBodyBones.RightUpperLeg,
                              HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes);
-        if (spine.Length == 0 || !leftArm.Valid || !rightArm.Valid)
+        if (spine.Length == 0 || hips == null || !leftArm.Valid || !rightArm.Valid)
         {
             Debug.LogWarning("[Traction] 자세 보정에 필요한 척추·팔 본이나 손잡이 IK 타깃을 찾지 못했다. 비활성화한다.");
             enabled = false;
@@ -143,45 +188,82 @@ public class TractionRiderReach : MonoBehaviour
             mountedOn = root.parent;
             baseLocalPosition = root.localPosition;
             lean = leanVelocity = slide = slideVelocity = 0f;
+            // 추가 생성(15일차): 루트에 건 이동도 새 자리에서는 0부터. 안장 지도는 바이크가 바뀌었을 수 있으니 다시 잰다.
+            appliedSlide = appliedLift = 0f;
+            seatMeasured = false;
+            seatSurface = null;
+            contactXZ = null;
+            contactY = null;
         }
-        if (!riding || weight <= 0.001f) return;
+        // 수정(15일차): 리그 가중치가 0이어도 탄 상태면 안장 높이는 건다(머리 주석 0). 가중치 검사는 아래 자세 보정 앞으로 옮겼다.
+        if (!riding) return;
 
         Transform bike = leftArm.Target.parent;
         Vector3 sideAxis = bike.right, up = bike.up, forward = bike.forward;
-        Vector3 pivot = spine[0].position;
-        float armL = LimbLength(leftArm), armR = LimbLength(rightArm);
 
-        // 1) 미끄러짐·기울기 조합마다 두 손의 닿는 비율을 잰다. 기준 자세는 이번 프레임에 애니메이터와 라이더 IK가 만든 것이다 —
-        //    척추는 애니메이터가 매 프레임 다시 쓰므로 기울기 0에서 출발하고, 라이더 루트는 애니메이션이 안 건드리므로 지난 프레임의
-        //    미끄러짐(slide × 가중치)이 이미 들어가 있다. 어깨는 척추 아래쪽을 축으로 통째로 돈다고 근사한다(실제로는 마디마다 나눠 돌린다).
-        float current = slide * weight;
-        float bestCost = float.MaxValue, bestLean = lean, bestSlide = slide;
-        for (float s = 0f; s <= maxSeatSlide + 1e-4f; s += 0.01f)
+        // 추가 생성(15일차): 안장 윗면 지도와 엉덩이 아랫면을 탈 때 한 번 잰다. 이번 프레임 자세는 애니메이터가 방금 만든
+        // 탑승 자세이고, 아직 아무것도 옮기지 않았다.
+        if (sitOnSeatSurface && !seatMeasured)
         {
-            Vector3 shift = forward * (s - current);
-            for (float a = -maxLeanBack; a <= maxLeanForward + 1e-4f; a += 1f)
+            seatMeasured = true;
+            MeasureSeat(bike);
+        }
+        bool sitting = sitOnSeatSurface && seatSurface != null && contactY != null && contactY.Length > 0;
+
+        // 추가 생성(15일차): 지난 프레임에 루트에 건 이동을 뺀 엉덩이 자리(바이크 로컬). 애니메이션은 루트를 건드리지 않으므로
+        // 루트를 옮긴 만큼 엉덩이도 옮겨져 있다. 이것을 기준으로 "당겨 앉기 s일 때 안장 윗면에 앉으려면 몇 cm 올려야 하나"를 잰다.
+        Vector3 hipsBase = bike.InverseTransformPoint(hips.position) - new Vector3(0f, appliedLift, appliedSlide);
+
+        if (weight > 0.001f)
+        {
+            Vector3 pivot = spine[0].position;
+            float armL = LimbLength(leftArm), armR = LimbLength(rightArm);
+
+            // 1) 미끄러짐·기울기 조합마다 두 손의 닿는 비율을 잰다. 기준 자세는 이번 프레임에 애니메이터와 라이더 IK가 만든 것이다 —
+            //    척추는 애니메이터가 매 프레임 다시 쓰므로 기울기 0에서 출발하고, 라이더 루트는 애니메이션이 안 건드리므로 지난 프레임의
+            //    미끄러짐(appliedSlide)과 안장 높이(appliedLift)가 이미 들어가 있다. 어깨는 척추 아래쪽을 축으로 통째로 돈다고 근사한다
+            //    (실제로는 마디마다 나눠 돌린다).
+            // 수정(15일차): 미끄러짐마다 안장 윗면에 앉는 높이도 같이 바뀌므로 어깨를 앞뒤뿐 아니라 위아래로도 옮겨 본다.
+            //    당겨 앉기 0일 때보다 maxSeatClimb 넘게 올라가야 하면 거기서 멈춘다 — 그 앞은 탱크다.
+            float lift0 = sitting ? SeatLiftAt(hipsBase, 0f) : 0f;
+            float bestCost = float.MaxValue, bestLean = lean, bestSlide = slide;
+            for (float s = 0f; s <= maxSeatSlide + 1e-4f; s += 0.01f)
             {
-                Quaternion turn = Quaternion.AngleAxis(a, sideAxis);
-                float over = Mathf.Max(
-                    Overreach(leftArm.Upper.position, leftArm.Target.position, armL, pivot, turn, shift),
-                    Overreach(rightArm.Upper.position, rightArm.Target.position, armR, pivot, turn, shift));
-                // 닿는 것이 먼저고, 그다음은 모캡 자세에서 덜 벗어난 쪽. 기울기는 비싸게, 당겨 앉기는 싸게 친다(파일 머리 주석).
-                float cost = over * 100f
-                             + Mathf.Abs(a) / Mathf.Max(1f, Mathf.Max(maxLeanForward, maxLeanBack)) * leanCost
-                             + s / Mathf.Max(0.01f, maxSeatSlide) * slideCost;
-                if (cost < bestCost)
+                float l = sitting ? SeatLiftAt(hipsBase, s) : 0f;
+                if (sitting && s > 0f && l - lift0 > maxSeatClimb) break;
+                Vector3 shift = forward * (s - appliedSlide) + up * (l - appliedLift);
+                for (float a = -maxLeanBack; a <= maxLeanForward + 1e-4f; a += 1f)
                 {
-                    bestCost = cost;
-                    bestLean = a;
-                    bestSlide = s;
+                    Quaternion turn = Quaternion.AngleAxis(a, sideAxis);
+                    float over = Mathf.Max(
+                        Overreach(leftArm.Upper.position, leftArm.Target.position, armL, pivot, turn, shift),
+                        Overreach(rightArm.Upper.position, rightArm.Target.position, armR, pivot, turn, shift));
+                    // 닿는 것이 먼저고, 그다음은 모캡 자세에서 덜 벗어난 쪽. 기울기는 비싸게, 당겨 앉기는 싸게 친다(파일 머리 주석).
+                    float cost = over * 100f
+                                 + Mathf.Abs(a) / Mathf.Max(1f, Mathf.Max(maxLeanForward, maxLeanBack)) * leanCost
+                                 + s / Mathf.Max(0.01f, maxSeatSlide) * slideCost;
+                    if (cost < bestCost)
+                    {
+                        bestCost = cost;
+                        bestLean = a;
+                        bestSlide = s;
+                    }
                 }
             }
+            lean = Mathf.SmoothDamp(lean, bestLean, ref leanVelocity, settleTime);
+            slide = Mathf.SmoothDamp(slide, bestSlide, ref slideVelocity, settleTime);
         }
-        lean = Mathf.SmoothDamp(lean, bestLean, ref leanVelocity, settleTime);
-        slide = Mathf.SmoothDamp(slide, bestSlide, ref slideVelocity, settleTime);
 
         // 안장 위 미끄러지기: 라이더 루트를 안장 기준 앞으로. 다리는 아래 4)에서 같은 프레임에 다시 발판에 맞춘다.
-        root.localPosition = baseLocalPosition + Vector3.forward * (slide * weight);
+        // 수정(15일차): 0)의 안장 높이도 같이 건다. 높이는 고른 미끄러짐 자리의 윗면에서 다시 구한다 — 따로 부드럽게 따라가게
+        // 두면 미끄러짐과 높이가 어긋나 그 사이에 몸이 안장 속으로 들어간다.
+        float slideNow = slide * weight;
+        float liftNow = sitting ? SeatLiftAt(hipsBase, slideNow) : 0f;
+        root.position = root.parent.TransformPoint(baseLocalPosition) + forward * slideNow + up * liftNow;
+        appliedSlide = slideNow;
+        appliedLift = liftNow;
+
+        if (weight <= 0.001f) return;
 
         // 상체 기울기: 척추 마디마다 나눠 돌린다. 부모부터 돌리므로 위로 갈수록 누적돼 맨 위에서 전체 각도가 된다.
         float applied = lean * weight;
@@ -192,12 +274,89 @@ public class TractionRiderReach : MonoBehaviour
         if (head != null) head.rotation = Quaternion.AngleAxis(-applied * headCounter, sideAxis) * head.rotation;
 
         // 2)·3) 어깨를 내밀고 팔을 다시 푼다. 팔꿈치는 바깥·아래로.
-        ReachArm(leftArm, armL, weight, up, sideAxis);
-        ReachArm(rightArm, armR, weight, up, sideAxis);
+        ReachArm(leftArm, LimbLength(leftArm), weight, up, sideAxis);
+        ReachArm(rightArm, LimbLength(rightArm), weight, up, sideAxis);
 
         // 4) 다리: 발목을 발판 위 pegLift로, 무릎은 앞·바깥으로. 발끝은 앞쪽에서 footPitch만큼 위로.
         PlaceLeg(leftLeg, weight, up, sideAxis, forward);
         PlaceLeg(rightLeg, weight, up, sideAxis, forward);
+    }
+
+    // 추가 생성(15일차): 엉덩이 본이 hipsBase에서 앞으로 s만큼 갔을 때, 엉덩이 아랫면이 안장 윗면(− seatSink)에 닿으려면
+    // 본을 몇 m 올려야 하나(음수면 내려야 함). 아랫면 점마다 "그 점 바로 아래 윗면 − 점의 본 기준 높이"가 본이 있어야 할
+    // 높이이고, 그중 가장 높은 것이 답이다 — 하나라도 윗면 아래로 들어가면 안 되므로. 점 아래에 차체가 없으면(안장 옆) 건너뛴다.
+    // 아무 점 아래에도 차체가 없으면 0(그대로 둔다).
+    private float SeatLiftAt(Vector3 hipsBase, float s)
+    {
+        float need = float.NegativeInfinity;
+        for (int i = 0; i < contactY.Length; i++)
+        {
+            if (!seatSurface.TryGetTop(hipsBase.x + contactXZ[i].x, hipsBase.z + s + contactXZ[i].y, out float top)) continue;
+            need = Mathf.Max(need, top - seatSink - contactY[i]);
+        }
+        return float.IsNegativeInfinity(need) ? 0f : need - hipsBase.y;
+    }
+
+    // 추가 생성(15일차): 바이크 윗면 지도와 라이더 엉덩이 아랫면을 잰다.
+    //
+    // 엉덩이 아랫면은 스킨 메시를 지금 자세로 구워(BakeMesh) 엉덩이 본 둘레(좌우 contactHalfWidth, 뒤 contactBack ~ 앞
+    // contactAhead, 본보다 아래)의 정점을 모은다. 앞뒤·좌우 2 cm 칸마다 가장 낮은 점만 남겨 매 프레임 계산을 줄인다.
+    // 본 기준(바이크 축) 상대 위치로 저장하므로, 그 뒤 루트를 옮겨도 그대로 쓸 수 있다.
+    // 메시는 허벅지 본에 물린 것만 쓴다(몸·속옷). 머리카락·장식은 엉덩이 둘레까지 내려와도 앉는 면이 아니고, 치마는 따로
+    // 밀어내는 컴포넌트(TractionSkirtDriver)가 있어서 이름에 Skirt가 든 메시는 뺀다.
+    // 탈 때 한 번만 하므로(수십 ms 이하) 매 프레임 비용은 없다.
+    private void MeasureSeat(Transform bike)
+    {
+        TractionBikeController bikeController = bike.GetComponentInParent<TractionBikeController>();
+        seatSurface = TractionSeatSurface.Build(bikeController, root);
+        if (seatSurface == null)
+        {
+            Debug.LogWarning("[Traction] 안장 윗면을 재지 못했다(읽을 수 있는 바이크 메시 없음). 안장 높이 맞추기를 끈다.");
+            return;
+        }
+
+        Animator animator = GetComponent<Animator>();
+        Transform thighL = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+        Transform thighR = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+        Vector3 hipsBike = bike.InverseTransformPoint(hips.position);
+        const float cell = 0.02f;
+        Dictionary<Vector2Int, float> lowest = new Dictionary<Vector2Int, float>();
+        List<string> used = new List<string>();
+
+        Mesh baked = new Mesh();
+        foreach (SkinnedMeshRenderer skin in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (skin.sharedMesh == null || skin.name.Contains("Skirt")) continue;
+            if (System.Array.IndexOf(skin.bones, thighL) < 0 && System.Array.IndexOf(skin.bones, thighR) < 0) continue;
+            used.Add(skin.name);
+
+            // useScale: false — 결과가 렌더러의 위치·회전 기준, 월드 크기로 나온다. 그래서 스케일 없는 TRS로 월드에 올린다.
+            skin.BakeMesh(baked, false);
+            Matrix4x4 toBike = bike.worldToLocalMatrix * Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+            foreach (Vector3 v in baked.vertices)
+            {
+                Vector3 p = toBike.MultiplyPoint3x4(v) - hipsBike;
+                if (p.y > 0f || Mathf.Abs(p.x) > contactHalfWidth || p.z < -contactBack || p.z > contactAhead) continue;
+                Vector2Int key = new Vector2Int(Mathf.FloorToInt(p.x / cell), Mathf.FloorToInt(p.z / cell));
+                if (!lowest.TryGetValue(key, out float y) || p.y < y) lowest[key] = p.y;
+            }
+        }
+        Destroy(baked);
+
+        contactXZ = new Vector2[lowest.Count];
+        contactY = new float[lowest.Count];
+        int i = 0;
+        foreach (KeyValuePair<Vector2Int, float> pair in lowest)
+        {
+            contactXZ[i] = new Vector2((pair.Key.x + 0.5f) * cell, (pair.Key.y + 0.5f) * cell);
+            contactY[i] = pair.Value;
+            i++;
+        }
+        contactMeshes = string.Join(", ", used);
+        if (contactY.Length == 0)
+        {
+            Debug.LogWarning("[Traction] 엉덩이 아랫면 정점을 찾지 못했다(허벅지 본에 물린 스킨 메시 없음). 안장 높이 맞추기를 끈다.");
+        }
     }
 
     private static float LimbLength(Limb limb) =>
