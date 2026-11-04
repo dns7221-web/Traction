@@ -94,7 +94,7 @@ public static class TractionRiderClothSetup
                 new ClothSphereColliderPair(hipSphere),
             };
 
-            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin.transform, headCenter, headRadius)}";
+            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, headRadius)}";
             EditorUtility.SetDirty(cloth);
             done++;
         }
@@ -106,22 +106,47 @@ public static class TractionRiderClothSetup
 
     // 정점마다 움직여도 되는 거리(Max Distance). 머리 중심에서 두피(머리 반지름 × 1.15)까지는 0, 그 바깥은 두피에서 떨어진 거리의
     // 80%(끝으로 갈수록 많이 흔들림, 최대 35 cm).
-    // cloth.vertices가 어느 좌표계인지는 문서에 분명하지 않아서, 렌더러 로컬(스케일 포함)과 스케일 뺀 두 해석 중 머리에 더 가까운
-    // 쪽을 쓴다 — 머리카락 정점은 머리에서 수십 cm 안에 있어야 맞는 해석이다.
-    private static string SetConstraints(Cloth cloth, Transform space, Vector3 headCenter, float headRadius)
+    // cloth.vertices가 어느 좌표계인지는 문서에 분명하지 않아서, 후보 해석 중 머리에 가장 가까운 쪽을 쓴다 — 머리카락 정점은
+    // 머리에서 수십 cm 안에 있어야 맞는 해석이다.
+    // 수정(15일차): 처음에는 렌더러 로컬(스케일 포함·제외) 둘만 봤는데 둘 다 머리에서 평균 1.7~1.9 m가 나왔다(정점이 발밑 원점
+    // 근처 = 다른 본 기준 좌표). 렌더러의 루트 본 기준 해석을 후보에 더했다.
+    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float headRadius)
     {
         Vector3[] vertices = cloth.vertices;
         if (vertices == null || vertices.Length == 0) return "정점 없음 — 건너뜀";
 
-        Matrix4x4 scaled = space.localToWorldMatrix;
-        Matrix4x4 unscaled = Matrix4x4.TRS(space.position, space.rotation, Vector3.one);
-        float meanScaled = 0f, meanUnscaled = 0f;
-        foreach (Vector3 v in vertices)
+        Transform rootBone = skin.rootBone != null ? skin.rootBone : skin.transform;
+        // 메시 공간(바인드 때 좌표) → 머리 본에 단단히 붙었다고 보고 지금 월드로: 머리 본의 localToWorld × 그 본의 바인드 포즈.
+        // 두피 근처 정점(고정할 정점)은 머리 본에 물려 있어서 이 해석이 정확하다.
+        Matrix4x4 viaHead = skin.transform.localToWorldMatrix;
+        Matrix4x4[] bindposes = skin.sharedMesh != null ? skin.sharedMesh.bindposes : new Matrix4x4[0];
+        for (int b = 0; b < skin.bones.Length && b < bindposes.Length; b++)
         {
-            meanScaled += Vector3.Distance(scaled.MultiplyPoint3x4(v), headCenter);
-            meanUnscaled += Vector3.Distance(unscaled.MultiplyPoint3x4(v), headCenter);
+            if (skin.bones[b] != null && skin.bones[b].name.StartsWith("Head")) viaHead = skin.bones[b].localToWorldMatrix * bindposes[b];
         }
-        Matrix4x4 toWorld = meanScaled <= meanUnscaled ? scaled : unscaled;
+        (string Name, Matrix4x4 Matrix)[] candidates =
+        {
+            ("렌더러 로컬", skin.transform.localToWorldMatrix),
+            ("렌더러 로컬, 스케일 제외", Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one)),
+            ($"루트 본({rootBone.name}) 로컬", rootBone.localToWorldMatrix),
+            ($"루트 본({rootBone.name}) 로컬, 스케일 제외", Matrix4x4.TRS(rootBone.position, rootBone.rotation, Vector3.one)),
+            ("메시 공간 → 머리 본 바인드", viaHead),
+        };
+        int best = 0;
+        float bestMean = float.MaxValue;
+        for (int c = 0; c < candidates.Length; c++)
+        {
+            float mean = 0f;
+            foreach (Vector3 v in vertices) mean += Vector3.Distance(candidates[c].Matrix.MultiplyPoint3x4(v), headCenter);
+            mean /= vertices.Length;
+            if (mean < bestMean)
+            {
+                bestMean = mean;
+                best = c;
+            }
+        }
+        Matrix4x4 toWorld = candidates[best].Matrix;
+        if (bestMean > 0.6f) return $"정점 좌표계를 못 맞춤(가장 가까운 해석도 머리까지 평균 {bestMean * 100f:0} cm) — 건너뜀";
 
         float scalp = headRadius * 1.15f;
         ClothSkinningCoefficient[] coefficients = cloth.coefficients;
@@ -138,7 +163,7 @@ public static class TractionRiderClothSetup
         }
         cloth.coefficients = coefficients;
         return $"정점 {vertices.Length}개, 머리에 고정 {fixedCount}개, 가장 많이 움직이는 끝 {longest * 100f:0} cm " +
-               $"(좌표 해석: {(toWorld == scaled ? "렌더러 로컬" : "스케일 제외")}, 머리까지 평균 {Mathf.Min(meanScaled, meanUnscaled) / vertices.Length * 100f:0} cm)";
+               $"(좌표 해석: {candidates[best].Name}, 머리까지 평균 {bestMean * 100f:0} cm)";
     }
 
     // 본 아래 자식으로 구 충돌체를 만든다(있으면 다시 맞춘다). 반지름은 월드 크기로 받아 자식의 스케일로 나눈다.
