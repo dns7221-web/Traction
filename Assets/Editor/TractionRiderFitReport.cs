@@ -130,6 +130,7 @@ public static class TractionRiderFitReport
         {
             TractionRideController ride = rigBuilder.GetComponentInParent<TractionRideController>();
             AppendBodyVsBike(text, bike, animator, ride != null ? ride.transform : rigBuilder.transform);
+            AppendScaleFit(text, bike, animator);
         }
 
         string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "RiderFit.txt"));
@@ -290,6 +291,83 @@ public static class TractionRiderFitReport
         {
             text.AppendLine($"    메시 '{meshes[i].Key}': {meshes[i].Value.Count}개, 최대 {-meshes[i].Value.Depth * 100f:0.0} cm");
         }
+    }
+
+    // 추가 생성(15일차): 캐릭터를 몇 배 키우면 이 바이크에 맞나.
+    //
+    // 사용자 판단: 손잡이가 멀고 발판이 엉덩이 높이에 붙은 것은 캐릭터가 바이크에 비해 작아서다. 배율을 눈대중으로 정하지 않고,
+    // 지금 앉은 자세(안장 높이 맞추기 뒤, 당겨 앉기는 뺀 자리)에서 캐릭터를 엉덩이 기준으로 k배 했을 때 손·발이 소켓까지 닿는
+    // 비율을 계산해, 손잡이가 팔 길이의 ArmReachTarget가 되는 가장 작은 k를 고른다. 키우면 엉덩이 살도 두꺼워지므로 엉덩이 본이
+    // (k−1) × (본에서 엉덩이 아랫면까지)만큼 올라가는 것도 넣는다 — 안장 높이 맞추기가 다음 Play에서 실제로 그렇게 올린다.
+    // 결과는 EditorPrefs에 남긴다. Play 중에 바꾼 스케일은 Play를 끄면 되돌아가므로, Play를 끈 뒤 Apply Rider Fit Scale이 건다.
+    private const float ArmReachTarget = 0.90f;
+    internal const string FitScalePrefKey = "Traction.RiderFitScale";
+
+    private static void AppendScaleFit(StringBuilder text, TractionBikeController bike, Animator animator)
+    {
+        TractionRiderReach reach = animator.GetComponent<TractionRiderReach>();
+        Transform hipsBone = animator.GetBoneTransform(HumanBodyBones.Hips);
+        if (reach == null || hipsBone == null) return;
+
+        Transform frame = bike.transform;
+        Vector3 hips = frame.InverseTransformPoint(hipsBone.position);
+        // 당겨 앉기를 뺀 엉덩이 자리. 키우면 손잡이가 가까워져서 당겨 앉을 필요가 줄어드므로, 안 당긴 자리에서 잰다.
+        Vector3 hipsBase = hips - new Vector3(0f, 0f, reach.SeatSlide);
+        float depth = reach.ContactDepth;
+
+        // 팔다리마다 (엉덩이 기준 뿌리 위치, 소켓 위치, 길이, 손인가). 소켓은 IK 타깃에서 읽는다 — 리그가 실제로 겨냥하는 점이다.
+        List<(Vector3 Root, Vector3 Target, float Length, bool Hand)> limbs = new List<(Vector3, Vector3, float, bool)>();
+        foreach (TwoBoneIKConstraint ik in animator.GetComponentsInChildren<TwoBoneIKConstraint>(true))
+        {
+            TwoBoneIKConstraintData d = ik.data;
+            if (d.root == null || d.mid == null || d.tip == null || d.target == null) continue;
+            bool hand = ik.name.StartsWith("IK_Hand");
+            Vector3 target = frame.InverseTransformPoint(d.target.position);
+            if (!hand) target.y += reach.PegLift;   // 발목은 발판 소켓보다 pegLift 위에 놓인다(TractionRiderReach 4)
+            float length = Vector3.Distance(d.root.position, d.mid.position) + Vector3.Distance(d.mid.position, d.tip.position);
+            limbs.Add((frame.InverseTransformPoint(d.root.position) - hips, target, length, hand));
+        }
+        if (limbs.Count == 0) return;
+
+        // 배율 k에서 손(또는 발) 중 더 먼 쪽의 닿는 비율.
+        float Ratio(float k, bool hand)
+        {
+            Vector3 hipsK = hipsBase + new Vector3(0f, (k - 1f) * depth, 0f);
+            float worst = 0f;
+            foreach ((Vector3 root, Vector3 target, float length, bool isHand) in limbs)
+            {
+                if (isHand != hand) continue;
+                worst = Mathf.Max(worst, Vector3.Distance(target, hipsK + root * k) / (length * k));
+            }
+            return worst;
+        }
+
+        text.AppendLine($"캐릭터 배율별 닿는 비율(당겨 앉기 없이; 손은 {ArmReachTarget * 100f:0}% 이하, 발은 60~75%가 편한 자세):");
+        for (float k = 1f; k <= 1.501f; k += 0.1f)
+        {
+            text.AppendLine($"    배율 {k:0.00}: 손 {Ratio(k, true) * 100f:0}%, 발 {Ratio(k, false) * 100f:0}%");
+        }
+
+        float chosen = -1f;
+        for (float k = 1f; k <= 1.601f; k += 0.01f)
+        {
+            if (Ratio(k, true) <= ArmReachTarget)
+            {
+                chosen = k;
+                break;
+            }
+        }
+        if (chosen < 0f)
+        {
+            text.AppendLine("    1.6배로도 손잡이가 편하게 닿지 않는다 — 배율보다 손잡이 소켓 위치를 의심할 것. 권장 배율을 남기지 않는다.");
+            EditorPrefs.DeleteKey(FitScalePrefKey);
+            return;
+        }
+        Vector3 scale = animator.transform.lossyScale;
+        text.AppendLine($"    권장 배율 {chosen:0.00} (손 {Ratio(chosen, true) * 100f:0}%, 발 {Ratio(chosen, false) * 100f:0}%). " +
+                        $"지금 캐릭터 월드 스케일 {scale.y:0.000}. Play를 끄고 Tools → Traction → Apply Rider Fit Scale로 건다.");
+        if (chosen > 1.005f) EditorPrefs.SetFloat(FitScalePrefKey, chosen);
+        else EditorPrefs.DeleteKey(FitScalePrefKey);
     }
 
     // 추가 생성(15일차): 부위를 가를 뼈 마디(바이크 로컬). 엉덩이는 골반 가운데에서 척추·양 허벅지 뿌리로 가는 세 마디다 —

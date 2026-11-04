@@ -125,6 +125,8 @@ public class TractionRiderReach : MonoBehaviour
         }
     }
     public string ContactMeshes => contactMeshes;
+    // 추가 생성(15일차): 진단의 권장 배율 계산이 발목 목표 높이를 같은 값으로 잡도록 내놓는다.
+    public float PegLift => pegLift;
 
     private void Awake()
     {

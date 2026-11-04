@@ -71,6 +71,54 @@ public static class TractionCharacterRescaler
         Selection.activeGameObject = root.gameObject;
     }
 
+    // 추가 생성(15일차): 바이크에 맞춘 배율을 캐릭터에 건다.
+    //
+    // 위의 1.8 m 맞추기는 머리 본 높이로 신장을 역산한다. 이 캐릭터는 머리가 크고 팔·상체가 짧은 애니 비율이라, 신장이 1.8 m로
+    // 나와도 팔(위팔+아래팔)은 0.42 m로 성인(0.55~0.6 m)의 4분의 3이다. 그래서 바이크에 앉히면 손잡이가 팔 길이 밖이고
+    // 발판이 엉덩이 높이에 붙었다(사용자 판단: 캐릭터 키가 부자연스럽다). 이번에는 신장이 아니라 "이 바이크에 앉았을 때 손잡이가
+    // 편하게 닿는가"를 기준으로 배율을 정한다. 앉은 자세는 Play 중에만 있으므로 Report Rider Fit이 Play 중에 재서 EditorPrefs에
+    // 남기고, 이 메뉴가 Play를 끈 뒤 건다. 건 뒤에는 값을 지운다 — 두 번 눌러 두 번 커지지 않게.
+    // 씬은 저장하지 않는다(Ctrl+S는 사용자가). 저장하지 않아도 다음 Play에는 지금 에디터 상태가 쓰인다.
+    [MenuItem("Tools/Traction/Apply Rider Fit Scale")]
+    public static void ApplyRiderFitScale()
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Apply Rider Fit Scale", "Play를 끈 뒤 실행할 것. Play 중에 바꾼 스케일은 Play를 끄면 되돌아간다.", "확인");
+            return;
+        }
+        float factor = EditorPrefs.GetFloat(TractionRiderFitReport.FitScalePrefKey, 0f);
+        if (factor <= 0f)
+        {
+            Debug.LogError("[Traction] 남아 있는 권장 배율이 없다. Play 중 바이크에 탄 상태에서 Report Rider Fit을 먼저 실행할 것.");
+            return;
+        }
+
+        TractionRideController rider = Object.FindFirstObjectByType<TractionRideController>(FindObjectsInactive.Include);
+        if (rider == null)
+        {
+            Debug.LogError("[Traction] 씬에 캐릭터(TractionRideController)가 없다.");
+            return;
+        }
+        Transform root = rider.transform;
+        Animator animator = rider.GetComponentInChildren<Animator>();
+        bool measured = TryMeasureHeight(animator, out float before);
+
+        Undo.RecordObject(root, "Apply Rider Fit Scale");
+        root.localScale *= factor;
+        EditorUtility.SetDirty(root);
+        string cameraNote = RescaleCameraPivot(rider, factor);
+        EditorPrefs.DeleteKey(TractionRiderFitReport.FitScalePrefKey);
+
+        string heightNote = measured && TryMeasureHeight(animator, out float after)
+            ? $" 본 기준 신장 {before:F2} -> {after:F2} m."
+            : string.Empty;
+        Debug.Log($"[Traction] 바이크에 맞춘 캐릭터 배율 {factor:F2}을 걸었다 (스케일 {root.localScale.y:F3}).{heightNote}{cameraNote}\n" +
+                  "씬은 저장하지 않았다. Play로 Report Rider Fit을 다시 돌려 손·발과 안장을 확인할 것. " +
+                  "걷기에서 발이 미끄러지면 Build Locomotion Animator를 다시 돌린다(보폭이 배율만큼 늘었다).");
+        Selection.activeGameObject = root.gameObject;
+    }
+
     // 캐릭터의 신장을 본에서 낸다.
     //
     // 처음에는 Renderer.bounds로 쟀는데 1.836 m가 나왔고, 그 값이 틀렸다. SkinnedMeshRenderer의
