@@ -121,7 +121,7 @@ public static class TractionRiderClothSetup
                 new ClothSphereColliderPair(shoulderR),
             };
 
-            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, head.position.y)}";
+            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, headRadius, head.position.y)}";
             EditorUtility.SetDirty(cloth);
             done++;
         }
@@ -141,7 +141,12 @@ public static class TractionRiderClothSetup
     // 머리에서 수십 cm 안에 있어야 맞는 해석이다.
     // 수정(15일차): 처음에는 렌더러 로컬(스케일 포함·제외) 둘만 봤는데 둘 다 머리에서 평균 1.7~1.9 m가 나왔다(정점이 발밑 원점
     // 근처 = 다른 본 기준 좌표). 렌더러의 루트 본 기준 해석을 후보에 더했다.
-    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float hangStartY)
+    // 수정(15일차, 여섯 번째): 사용자 요청 — 윗머리·앞머리는 고정이 아니라 아주 약한 물리로, 뒷머리 가닥의 움직임을 자연스럽게
+    // 받쳐 주는 정도. 그래서 세 층으로 나눈다: 두피에 닿는 안쪽 층(머리 중심에서 머리 반지름 안)은 0, 머리를 덮은 바깥 머리카락과
+    // 앞머리는 TopSway(1.2 cm), 머리 본 높이 아래로 늘어진 가닥은 TopSway + 내려간 거리(최대 50 cm) — 경계에서 값이 이어진다.
+    private const float TopSway = 0.012f;
+
+    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float headRadius, float hangStartY)
     {
         Vector3[] vertices = cloth.vertices;
         if (vertices == null || vertices.Length == 0) return "정점 없음 — 건너뜀";
@@ -180,7 +185,7 @@ public static class TractionRiderClothSetup
         if (bestMean > 0.6f) return $"정점 좌표계를 못 맞춤(가장 가까운 해석도 머리까지 평균 {bestMean * 100f:0} cm) — 건너뜀";
 
         ClothSkinningCoefficient[] coefficients = cloth.coefficients;
-        int fixedCount = 0;
+        int fixedCount = 0, lightCount = 0;
         float longest = 0f;
         for (int i = 0; i < vertices.Length && i < coefficients.Length; i++)
         {
@@ -188,15 +193,20 @@ public static class TractionRiderClothSetup
             // 수정(15일차, 두 번째): 덜컹임 원인(노면 계단)을 고친 뒤에는 오히려 너무 작게 떨었다 — 펄럭일 폭을 60%(최대 25 cm)로.
             // 수정(15일차, 세 번째): 드리프트로 몸을 눕혀도 머리카락이 원래 모양 그대로였다(사용자 확인) — 거의 풀었다(최대 60 cm).
             // 수정(15일차, 다섯 번째): 기준을 "머리 중심에서 거리" → "머리 본 높이 아래로 내려간 거리"로(함수 머리 주석). 최대 50 cm.
-            float below = hangStartY - toWorld.MultiplyPoint3x4(vertices[i]).y;
-            float max = Mathf.Clamp(below, 0f, 0.5f);
+            // 수정(15일차, 여섯 번째): 세 층(함수 위 주석). 두피 안쪽 층만 0, 나머지는 최소 TopSway.
+            Vector3 world = toWorld.MultiplyPoint3x4(vertices[i]);
+            float below = hangStartY - world.y;
+            bool scalpLayer = Vector3.Distance(world, headCenter) < headRadius;
+            float max = scalpLayer ? 0f : Mathf.Min(TopSway + Mathf.Max(0f, below), 0.5f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;
+            else if (below <= 0f) lightCount++;
             longest = Mathf.Max(longest, max);
         }
         cloth.coefficients = coefficients;
-        return $"정점 {vertices.Length}개, 머리에 고정 {fixedCount}개, 가장 많이 움직이는 끝 {longest * 100f:0} cm " +
+        return $"정점 {vertices.Length}개, 두피 고정 {fixedCount}개, 약한 흔들림({TopSway * 100f:0.0} cm) {lightCount}개, " +
+               $"가장 많이 움직이는 끝 {longest * 100f:0} cm " +
                $"(좌표 해석: {candidates[best].Name}, 머리까지 평균 {bestMean * 100f:0} cm)";
     }
 
