@@ -124,10 +124,156 @@ public static class TractionRiderFitReport
         TractionRiderHandGrip grip = Object.FindFirstObjectByType<TractionRiderHandGrip>();
         text.AppendLine(grip != null ? $"손가락 오므리기(TractionRiderHandGrip): 켜짐 {grip.enabled}" : "손가락 오므리기 컴포넌트 없음");
 
+        // 추가 생성(15일차): 몸이 차체 안으로 들어간 깊이와 안장 위로 뜬 높이. 사용자 보고 "몸통이 차체를 뚫고 앉고 허벅지는
+        // 안장 위로 살짝 뜬다"를 숫자로 본다. 탄 라이더 전체(탑승 컨트롤러 아래)는 바이크 메시에서 뺀다.
+        if (animator != null && animator.isHuman)
+        {
+            TractionRideController ride = rigBuilder.GetComponentInParent<TractionRideController>();
+            AppendBodyVsBike(text, bike, animator, ride != null ? ride.transform : rigBuilder.transform);
+        }
+
         string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "RiderFit.txt"));
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(true));
         Debug.Log($"[Traction] 라이더 접점 진단 — {path}\n{text}");
+    }
+
+    // 추가 생성(15일차): 라이더 몸 부위별로 바이크 윗면과의 높이 차를 앞뒤 5 cm 칸마다 잰다.
+    //
+    // 라이더 스킨 메시를 지금 자세 그대로 구워(BakeMesh) 정점마다 "바로 아래 차체 최고점과의 높이 차"를 낸다.
+    // 음수면 차체 윗면보다 낮다 = 차체 안으로 들어갔다. 양수면 그만큼 떠 있다. 칸마다 부위별로 가장 낮은 정점만 남긴다 —
+    // 앉은 면에 닿는 것은 몸의 맨 아래이기 때문이다.
+    // 부위는 정점에 가장 크게 물린 본으로 나눈다. 휴머노이드가 아닌 본(치마·머리카락 등)은 부모를 따라 올라가 처음 만나는
+    // 휴머노이드 본의 부위로 친다. 치마는 따로 본다 — 치마 밀어내기(TractionSkirtDriver)가 따로 있어서다.
+    private static readonly string[] GroupNames = { "엉덩이", "몸통", "허벅지", "정강이·발", "치마", "팔·머리", "기타" };
+    private const int GroupHips = 0, GroupTorso = 1, GroupThigh = 2, GroupShin = 3, GroupSkirt = 4, GroupUpper = 5, GroupOther = 6;
+
+    private static void AppendBodyVsBike(StringBuilder text, TractionBikeController bike, Animator animator, Transform riderRoot)
+    {
+        TractionSeatSurface surface = TractionSeatSurface.Build(bike, riderRoot);
+        if (surface == null)
+        {
+            text.AppendLine("바이크 윗면 지도를 만들지 못했다(읽을 수 있는 바이크 메시 없음).");
+            return;
+        }
+        Vector3 seat = surface.Seat;
+        Transform frame = bike.transform;
+
+        // 휴머노이드 본 → 부위.
+        Dictionary<Transform, int> humanoid = new Dictionary<Transform, int>();
+        for (HumanBodyBones b = 0; b < HumanBodyBones.LastBone; b++)
+        {
+            Transform t = animator.GetBoneTransform(b);
+            if (t == null) continue;
+            humanoid[t] = b switch
+            {
+                HumanBodyBones.Hips => GroupHips,
+                HumanBodyBones.Spine or HumanBodyBones.Chest or HumanBodyBones.UpperChest => GroupTorso,
+                HumanBodyBones.LeftUpperLeg or HumanBodyBones.RightUpperLeg => GroupThigh,
+                HumanBodyBones.LeftLowerLeg or HumanBodyBones.RightLowerLeg or HumanBodyBones.LeftFoot or
+                    HumanBodyBones.RightFoot or HumanBodyBones.LeftToes or HumanBodyBones.RightToes => GroupShin,
+                _ => GroupUpper,
+            };
+        }
+
+        // 앞뒤 칸: 안장 앵커 기준 −40 ~ +70 cm, 5 cm마다.
+        const float sliceStart = -0.40f, sliceSize = 0.05f;
+        const int sliceCount = 22;
+        float[,] lowest = new float[GroupNames.Length, sliceCount];
+        for (int g = 0; g < GroupNames.Length; g++)
+        {
+            for (int s = 0; s < sliceCount; s++) lowest[g, s] = float.PositiveInfinity;
+        }
+        int[] insideCount = new int[GroupNames.Length];
+        float[] deepest = new float[GroupNames.Length];
+        Vector3[] deepestAt = new Vector3[GroupNames.Length];
+        int unreadable = 0;
+
+        Mesh baked = new Mesh();
+        foreach (SkinnedMeshRenderer skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            Mesh shared = skin.sharedMesh;
+            if (shared == null) continue;
+            skin.BakeMesh(baked, true);
+            Vector3[] vertices = baked.vertices;
+
+            // 정점별 부위. 본 가중치를 못 읽으면(메시 Read/Write 꺼짐) 전부 "기타"로 둔다.
+            BoneWeight[] weights = shared.isReadable ? shared.boneWeights : new BoneWeight[0];
+            Transform[] bones = skin.bones;
+            int[] boneGroup = new int[bones.Length];
+            for (int i = 0; i < bones.Length; i++) boneGroup[i] = GroupOf(bones[i], humanoid);
+            if (weights.Length != vertices.Length) unreadable++;
+
+            // BakeMesh(useScale: true)의 결과는 렌더러 위치·회전 기준(스케일은 이미 들어감)이다.
+            Matrix4x4 toBike = frame.worldToLocalMatrix * Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 p = toBike.MultiplyPoint3x4(vertices[i]);
+                if (!surface.TryGetTop(p.x, p.z, out float top)) continue;
+                int group = weights.Length == vertices.Length && weights[i].boneIndex0 < boneGroup.Length
+                    ? boneGroup[weights[i].boneIndex0] : GroupOther;
+                float d = p.y - top;
+
+                int slice = Mathf.FloorToInt((p.z - seat.z - sliceStart) / sliceSize);
+                if (slice >= 0 && slice < sliceCount && d < lowest[group, slice]) lowest[group, slice] = d;
+                if (d < -0.01f)
+                {
+                    insideCount[group]++;
+                    if (d < deepest[group])
+                    {
+                        deepest[group] = d;
+                        deepestAt[group] = p - seat;
+                    }
+                }
+            }
+        }
+        Object.DestroyImmediate(baked);
+
+        // 엉덩이 본이 그 바로 아래 차체 윗면보다 얼마나 위에 있나. 엉덩이 살 두께만큼이 맞는 값이다.
+        Vector3 hips = frame.InverseTransformPoint(animator.GetBoneTransform(HumanBodyBones.Hips).position);
+        text.AppendLine(surface.TryGetTop(hips.x, hips.z, out float underHips)
+            ? $"엉덩이 본 바로 아래 차체 윗면: 본이 {(hips.y - underHips) * 100f:0.0} cm 위 (앵커 기준 윗면 높이 {(underHips - seat.y) * 100f:0.0} cm)"
+            : "엉덩이 본 바로 아래에 차체 윗면이 없다");
+        if (unreadable > 0) text.AppendLine($"    본 가중치를 못 읽은 스킨 메시 {unreadable}개(전부 '기타'로 셈)");
+
+        text.AppendLine("몸과 차체 윗면 사이(cm; 음수 = 차체 안으로 들어간 깊이, 양수 = 떠 있음; 앞뒤 5 cm 칸마다 부위별 가장 낮은 정점):");
+        StringBuilder header = new StringBuilder("    앞 cm | 윗면(중심선)");
+        foreach (string name in GroupNames) header.Append($" | {name}");
+        text.AppendLine(header.ToString());
+        for (int s = 0; s < sliceCount; s++)
+        {
+            float z = seat.z + sliceStart + (s + 0.5f) * sliceSize;
+            float center = surface.CenterTop(z, 0.04f);
+            bool any = !float.IsNegativeInfinity(center);
+            StringBuilder row = new StringBuilder($"    {(sliceStart + s * sliceSize) * 100f,4:0} | " +
+                                                  (float.IsNegativeInfinity(center) ? "    -" : $"{(center - seat.y) * 100f,5:0}"));
+            for (int g = 0; g < GroupNames.Length; g++)
+            {
+                float v = lowest[g, s];
+                any |= !float.IsPositiveInfinity(v);
+                row.Append(float.IsPositiveInfinity(v) ? " |     -" : $" | {v * 100f,5:0.0}");
+            }
+            if (any) text.AppendLine(row.ToString());
+        }
+
+        text.AppendLine("차체 안으로 1 cm 넘게 들어간 정점(부위별 개수, 가장 깊은 곳 — 앵커 기준 오른쪽·위·앞 cm):");
+        for (int g = 0; g < GroupNames.Length; g++)
+        {
+            if (insideCount[g] == 0) continue;
+            Vector3 at = deepestAt[g] * 100f;
+            text.AppendLine($"    {GroupNames[g]}: {insideCount[g]}개, 최대 {-deepest[g] * 100f:0.0} cm (오른쪽 {at.x:0}, 위 {at.y:0}, 앞 {at.z:0})");
+        }
+    }
+
+    // 본이 어느 부위인가: 이름에 Skirt가 있으면 치마, 아니면 부모로 올라가며 처음 만나는 휴머노이드 본의 부위.
+    private static int GroupOf(Transform bone, Dictionary<Transform, int> humanoid)
+    {
+        for (Transform t = bone; t != null; t = t.parent)
+        {
+            if (t.name.Contains("Skirt")) return GroupSkirt;
+            if (humanoid.TryGetValue(t, out int group)) return group;
+        }
+        return GroupOther;
     }
 
     private static List<Vector3> BikeVertices(TractionBikeController bike, Transform rider)
