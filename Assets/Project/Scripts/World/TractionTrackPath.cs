@@ -278,7 +278,7 @@ public class TractionTrackPath : MonoBehaviour
         return result;
     }
 
-    // 중심선 샘플 주변의 지형 픽셀만 순회해 거리장을 만든다.
+    // 중심선 샘플 주변의 지형 픽셀만 순회해 거리장을 만든다. (15일차부터 샘플 사이 선분 단위 — 아래 루프 주석)
     //
     // 픽셀마다 전체 중심선을 훑는 방식은 2049² × 샘플 2000개 = 약 84억 번이라 쓸 수 없다.
     // 반대로 샘플에서 바깥으로 도장을 찍으면 트랙이 실제로 덮는 면적에만 비례한다(약 400만 번).
@@ -300,28 +300,43 @@ public class TractionTrackPath : MonoBehaviour
         float stepZ = size.z / (resolution - 1);
         float radius = InfluenceRadius;
 
-        for (int s = 0; s < centerline.Count; s++)
+        // 수정(15일차): 샘플 "점"이 아니라 이웃한 두 샘플을 잇는 "선분"에서 거리를 재고, 높이는 선분 위 위치로 두 샘플 높이를 보간한다.
+        // 예전에는 픽셀마다 가장 가까운 샘플 하나의 높이를 그대로 썼다. 샘플이 0.8 m 간격이라 노면이 0.8 m 폭의 계단이 됐고
+        // (4.5% 오르막이면 한 계단 3.6 cm), 바이크가 그 계단을 시속 100 km로 타 넘으며 덜컹거렸다 — 바퀴 하중이 0.02초마다
+        // −4,300 ~ +7,700 N을 오갔고(정지 하중 1,100 N), 그 덜컹임에 머리카락 Cloth가 0.1초마다 튀었다(사용자 확인).
+        // 거리도 선분까지로 재므로 노면 폭 경계가 샘플 사이에서 물결치지 않는다. 닫힌 트랙이면 마지막 → 첫 샘플 선분도 넣는다.
+        int spans = closedLoop ? centerline.Count : centerline.Count - 1;
+        for (int s = 0; s < spans; s++)
         {
-            Vector3 p = centerline[s];
-            float targetHeight = 0f;
-            if (centerlineHeights != null && s < centerlineHeights.Count)
+            int next = (s + 1) % centerline.Count;
+            Vector3 a = centerline[s], b = centerline[next];
+            float heightA = 0f, heightB = 0f;
+            if (centerlineHeights != null && s < centerlineHeights.Count && next < centerlineHeights.Count)
             {
-                targetHeight = centerlineHeights[s];
+                heightA = centerlineHeights[s];
+                heightB = centerlineHeights[next];
             }
 
-            int xMin = Mathf.Max(0, Mathf.CeilToInt((p.x - radius - origin.x) / stepX));
-            int xMax = Mathf.Min(resolution - 1, Mathf.FloorToInt((p.x + radius - origin.x) / stepX));
-            int zMin = Mathf.Max(0, Mathf.CeilToInt((p.z - radius - origin.z) / stepZ));
-            int zMax = Mathf.Min(resolution - 1, Mathf.FloorToInt((p.z + radius - origin.z) / stepZ));
+            float abX = b.x - a.x, abZ = b.z - a.z;
+            float lengthSq = abX * abX + abZ * abZ;
+
+            int xMin = Mathf.Max(0, Mathf.CeilToInt((Mathf.Min(a.x, b.x) - radius - origin.x) / stepX));
+            int xMax = Mathf.Min(resolution - 1, Mathf.FloorToInt((Mathf.Max(a.x, b.x) + radius - origin.x) / stepX));
+            int zMin = Mathf.Max(0, Mathf.CeilToInt((Mathf.Min(a.z, b.z) - radius - origin.z) / stepZ));
+            int zMax = Mathf.Min(resolution - 1, Mathf.FloorToInt((Mathf.Max(a.z, b.z) + radius - origin.z) / stepZ));
 
             for (int z = zMin; z <= zMax; z++)
             {
-                float dz = (origin.z + z * stepZ) - p.z;
+                float pz = origin.z + z * stepZ;
                 int rowStart = z * resolution;
 
                 for (int x = xMin; x <= xMax; x++)
                 {
-                    float dx = (origin.x + x * stepX) - p.x;
+                    float px = origin.x + x * stepX;
+                    // 선분 위에서 이 픽셀에 가장 가까운 점의 비율 t(0 = a, 1 = b).
+                    float t = lengthSq > 1e-8f ? Mathf.Clamp01(((px - a.x) * abX + (pz - a.z) * abZ) / lengthSq) : 0f;
+                    float dx = px - (a.x + abX * t);
+                    float dz = pz - (a.z + abZ * t);
                     float distance = Mathf.Sqrt(dx * dx + dz * dz);
                     if (distance > radius) continue;
 
@@ -329,7 +344,7 @@ public class TractionTrackPath : MonoBehaviour
                     if (distance >= field.Distance[index]) continue;
 
                     field.Distance[index] = distance;
-                    field.Height[index] = targetHeight;
+                    field.Height[index] = Mathf.Lerp(heightA, heightB, t);
                 }
             }
         }
