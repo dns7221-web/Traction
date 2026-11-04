@@ -180,6 +180,44 @@ public class TractionRiderReach : MonoBehaviour
     // 추가 생성(15일차): 진단의 권장 배율 계산이 발목 목표 높이를 같은 값으로 잡도록 내놓는다.
     public float PegLift => pegLift;
 
+    // 추가 생성(15일차): 프레임 기록(진단용, 최근 600프레임). 머리카락 Cloth가 0.1초마다 "파라락" 같은 동작을 되풀이했다(사용자 확인).
+    // 천은 머리(고정점)의 월드 움직임에 반응하므로, 머리가 주기적으로 덜컥이는지, 그게 바이크째인지 라이더 자세(당겨 앉기·엉덩이 높이·
+    // 기울기)인지를 프레임 단위로 봐야 한다. Report Rider Fit이 Logs/RiderFrames.csv로 쓴다.
+    public struct FrameSample
+    {
+        public float Time, DeltaTime, Slide, Lift, Lean;
+        public Vector3 HeadWorld, BikeWorld, HeadOnBike;
+    }
+    private readonly FrameSample[] frames = new FrameSample[600];
+    private int frameCount, frameNext;
+
+    // 오래된 것부터 차례로 into에 복사하고 개수를 돌려준다.
+    public int CopyRecentFrames(FrameSample[] into)
+    {
+        int n = Mathf.Min(frameCount, Mathf.Min(into.Length, frames.Length));
+        int start = (frameNext - n + frames.Length) % frames.Length;
+        for (int i = 0; i < n; i++) into[i] = frames[(start + i) % frames.Length];
+        return n;
+    }
+
+    private void RecordFrame(Transform bike)
+    {
+        if (head == null) return;
+        frames[frameNext] = new FrameSample
+        {
+            Time = Time.time,
+            DeltaTime = Time.deltaTime,
+            Slide = appliedSlide,
+            Lift = appliedLift,
+            Lean = lean,
+            HeadWorld = head.position,
+            BikeWorld = bike.position,
+            HeadOnBike = bike.InverseTransformPoint(head.position),
+        };
+        frameNext = (frameNext + 1) % frames.Length;
+        frameCount = Mathf.Min(frameCount + 1, frames.Length);
+    }
+
     private void Awake()
     {
         Animator animator = GetComponent<Animator>();
@@ -369,6 +407,7 @@ public class TractionRiderReach : MonoBehaviour
         // 수정(15일차): 그다음 신발 바닥이 발판에 닿게 위아래로 옮긴다(6).
         PlaceLeg(leftLeg, weight, up, sideAxis, forward, bike);
         PlaceLeg(rightLeg, weight, up, sideAxis, forward, bike);
+        RecordFrame(bike);   // 추가 생성(15일차): 진단용 프레임 기록(이번 프레임의 최종 자세)
     }
 
     // 추가 생성(15일차): 손잡이 봉을 잰다(바이크 로컬). 출발점은 지금 중지 뿌리 — 리그가 손을 소켓에 놓았을 때 소켓 피터가 봉이라고 본 자리다.

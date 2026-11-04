@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -138,6 +139,9 @@ public static class TractionRiderFitReport
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(true));
         // 추가 생성(15일차): 손·발 클로즈업 사진도 같이 남긴다.
         if (animator != null && animator.isHuman) CaptureCloseups(bike, animator, Path.GetDirectoryName(path));
+        // 추가 생성(15일차): 자세 보정의 최근 프레임 기록(머리·바이크 위치, 당겨 앉기·엉덩이 높이·기울기)을 CSV로.
+        TractionRiderReach frameSource = animator != null ? animator.GetComponent<TractionRiderReach>() : null;
+        if (frameSource != null) WriteFrames(frameSource, Path.Combine(Path.GetDirectoryName(path), "RiderFrames.csv"));
         Debug.Log($"[Traction] 라이더 접점 진단 — {path}\n{text}");
     }
 
@@ -294,6 +298,25 @@ public static class TractionRiderFitReport
         {
             text.AppendLine($"    메시 '{meshes[i].Key}': {meshes[i].Value.Count}개, 최대 {-meshes[i].Value.Depth * 100f:0.0} cm");
         }
+    }
+
+    // 추가 생성(15일차): 프레임 기록을 CSV로. 분석(주기 찾기 등)은 밖에서 한다 — 여기서는 숫자만 남긴다.
+    private static void WriteFrames(TractionRiderReach source, string file)
+    {
+        TractionRiderReach.FrameSample[] samples = new TractionRiderReach.FrameSample[600];
+        int n = source.CopyRecentFrames(samples);
+        StringBuilder csv = new StringBuilder("t,dt,head_x,head_y,head_z,bike_x,bike_y,bike_z,headOnBike_x,headOnBike_y,headOnBike_z,slide,lift,lean\n");
+        System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+        for (int i = 0; i < n; i++)
+        {
+            TractionRiderReach.FrameSample s = samples[i];
+            csv.AppendLine(string.Join(",", new[]
+            {
+                s.Time, s.DeltaTime, s.HeadWorld.x, s.HeadWorld.y, s.HeadWorld.z, s.BikeWorld.x, s.BikeWorld.y, s.BikeWorld.z,
+                s.HeadOnBike.x, s.HeadOnBike.y, s.HeadOnBike.z, s.Slide, s.Lift, s.Lean,
+            }.Select(v => v.ToString("0.#####", inv))));
+        }
+        File.WriteAllText(file, csv.ToString());
     }
 
     // 추가 생성(15일차): 손·발 클로즈업 사진(Logs/RiderShot_*.png).
