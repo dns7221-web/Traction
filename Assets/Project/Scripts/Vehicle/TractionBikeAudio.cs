@@ -167,8 +167,15 @@ public class TractionBikeAudio : MonoBehaviour
         // 수정(11일차): 음량은 부하가 정한다. 스로틀을 감으면 rpm과 상관없이 커지고(공회전 블립 포함), 떼면 rpm에
         // 비례한 크기의 60%로 줄어든다 — 고속 타력 주행도 조용해지진 않지만 "밀고 있다"와 "구르고 있다"가 갈린다.
         float loudness = Mathf.Lerp(rpm * 0.6f, 1f, load);
-        engineSource.volume = Mathf.Lerp(idleVolume, maxVolume, loudness) * engineLevel;
+        // 수정(16일차): 서 있으면 조용히. 사용자 요청 — 바이크가 움직이지 않을 때 나는 소리(공회전음, idleVolume)를 없앤다.
+        // 움직이는 정도는 속도(SilentBelowSpeed에서 0, 그 위로 갈수록 1)와 스로틀 부하(load) 중 큰 쪽이다. 그래서 정지에서 W를 누르면
+        // 출발하기 전부터 부하로 소리가 살아나고, 멈춰서 스로틀을 떼면 load가 LoadResponse 속도로 줄어 뚝 끊기지 않고 잦아든다.
+        float moving = Mathf.Max(load, Mathf.Clamp01(speed / SilentBelowSpeed));
+        engineSource.volume = Mathf.Lerp(idleVolume, maxVolume, loudness) * engineLevel * moving;
     }
+
+    // 추가 생성(16일차): 이 속도(m/s, 걷는 빠르기 정도)에서 엔진음이 다 살아난다. 그 아래로 내려갈수록 줄어 정지하면 0.
+    private const float SilentBelowSpeed = 2f;
 
     // 추가 생성: g단으로 rpm 1(레드존)에 닿는 속도(최고속 비율). 1단 firstGearTopSpeed에서 마지막 단 1까지 등비로
     // 늘어서, 고단일수록 단 사이 간격(= 변속 때 rpm 낙차)이 비율로는 같고 속도로는 넓어진다.

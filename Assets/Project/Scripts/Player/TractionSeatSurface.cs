@@ -150,6 +150,32 @@ public class TractionSeatSurface
         return !float.IsNegativeInfinity(y);
     }
 
+    // 추가 생성(16일차): (x, z)의 윗면 높이를 둘레 네 칸의 중심값에서 이중 선형 보간으로 읽는다.
+    // TryGetTop은 점이 든 칸 하나의 값을 그대로 돌려줘서, 점이 칸 경계(2 cm)를 넘는 순간 높이가 계단처럼 뛴다. 라이더가 당겨
+    // 앉으며 엉덩이가 앞뒤로 천천히 움직이면 이 계단이 약 0.6초마다 엉덩이(→ 머리)를 한 프레임에 2 mm씩 들썩였고, 머리카락
+    // Cloth가 그 한 프레임을 큰 가속도로 받아 "움찔"했다(16일차 Report Rider Fit 프레임 기록, 108 km/h 직진). 노면 높이장의
+    // 계단(TractionTrackPath.BuildField)과 같은 원인·같은 고침이다 — 값을 띄엄띄엄 읽지 말고 사이를 이어서 읽는다.
+    // 네 칸 중 하나라도 차체가 없으면(안장 가장자리) 보간할 수 없으므로 칸 하나 읽기(TryGetTop)로 돌아간다.
+    public bool TrySampleTop(float x, float z, out float y)
+    {
+        // 칸 값은 칸 중심의 높이로 본다 — 그래서 0.5칸 빼고 아래 칸 번호와 그 안의 비율(0~1)로 나눈다.
+        float fx = (x - originX) / cell - 0.5f;
+        float fz = (z - originZ) / cell - 0.5f;
+        int ix = Mathf.FloorToInt(fx), iz = Mathf.FloorToInt(fz);
+        if (ix >= 0 && iz >= 0 && ix + 1 < top.GetLength(0) && iz + 1 < top.GetLength(1))
+        {
+            float a = top[ix, iz], b = top[ix + 1, iz], c = top[ix, iz + 1], d = top[ix + 1, iz + 1];
+            if (!float.IsNegativeInfinity(a) && !float.IsNegativeInfinity(b) &&
+                !float.IsNegativeInfinity(c) && !float.IsNegativeInfinity(d))
+            {
+                float tx = fx - ix, tz = fz - iz;
+                y = Mathf.Lerp(Mathf.Lerp(a, b, tx), Mathf.Lerp(c, d, tx), tz);
+                return true;
+            }
+        }
+        return TryGetTop(x, z, out y);
+    }
+
     // 앞뒤 위치 z에서 중심선 좌우 halfWidth 안의 최고점. 안장·탱크의 옆모습(프로필)을 읽을 때 쓴다. 없으면 음의 무한대.
     public float CenterTop(float z, float halfWidth)
     {

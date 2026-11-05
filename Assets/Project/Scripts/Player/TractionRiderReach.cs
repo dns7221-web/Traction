@@ -704,7 +704,9 @@ public class TractionRiderReach : MonoBehaviour
         float need = float.NegativeInfinity;
         for (int i = 0; i < contactY.Length; i++)
         {
-            if (!seatSurface.TryGetTop(hipsBase.x + contactXZ[i].x, hipsBase.z + s + contactXZ[i].y, out float top)) continue;
+            // 수정(16일차): TryGetTop(칸 하나) → TrySampleTop(네 칸 보간). 칸 경계에서 높이가 계단처럼 뛰어 엉덩이·머리가 한 프레임에
+            // 2 mm씩 들썩였고 머리카락 Cloth가 "움찔"했다(TractionSeatSurface.TrySampleTop 주석).
+            if (!seatSurface.TrySampleTop(hipsBase.x + contactXZ[i].x, hipsBase.z + s + contactXZ[i].y, out float top)) continue;
             need = Mathf.Max(need, top - seatSink - contactY[i]);
         }
         return float.IsNegativeInfinity(need) ? 0f : need - hipsBase.y;
