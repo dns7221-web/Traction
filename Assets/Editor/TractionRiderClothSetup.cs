@@ -23,7 +23,12 @@ using UnityEngine;
 public static class TractionRiderClothSetup
 {
     // 머리카락 스킨 메시 이름. hairAcce(머리 장식)는 머리 본 하나에만 물린 단단한 장식이라 뺀다.
-    private static readonly string[] HairMeshes = { "hairBack", "hairFront" };
+    // 수정(16일차): hairFront(앞머리)를 Cloth 대상에서 뺐다. 사용자 확인 — 바이크가 통통 튈 때 앞머리·윗머리가 같이 들썩이고,
+    // 앞머리가 내려앉으면 가운데가 갈라져 그 사이로 머리(두피)가 보였다. 앞머리는 움직이는 것보다 빈틈이 안 보이는 게 중요하다.
+    private static readonly string[] HairMeshes = { "hairBack" };
+    // 추가 생성(16일차): 머리에 그대로 붙여 둘 머리카락 메시. 예전에 붙인 Cloth가 남아 있으면 지운다 — Cloth가 없으면 보통 스킨 메시처럼
+    // 머리 본을 그대로 따라가고, 모든 정점을 0으로 묶은 Cloth와 모양은 같지만 시뮬레이션 비용이 없다.
+    private static readonly string[] RigidHairMeshes = { "hairFront" };
     private const string ColliderPrefix = "ClothCollider_";
 
     [MenuItem("Tools/Traction/Setup Rider Hair Cloth")]
@@ -84,6 +89,17 @@ public static class TractionRiderClothSetup
         string notes = "";
         foreach (SkinnedMeshRenderer skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
+            // 추가 생성(16일차): 고정할 메시는 남은 Cloth를 지우고 넘어간다(위 RigidHairMeshes 주석).
+            if (System.Array.IndexOf(RigidHairMeshes, skin.name) >= 0)
+            {
+                Cloth leftover = skin.GetComponent<Cloth>();
+                if (leftover != null)
+                {
+                    Undo.DestroyObjectImmediate(leftover);
+                    notes += $"\n  {skin.name}: Cloth 제거 — 머리에 고정";
+                }
+                continue;
+            }
             if (System.Array.IndexOf(HairMeshes, skin.name) < 0) continue;
 
             Cloth cloth = skin.GetComponent<Cloth>();
@@ -121,7 +137,8 @@ public static class TractionRiderClothSetup
                 new ClothSphereColliderPair(shoulderR),
             };
 
-            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, headRadius, head.position.y)}";
+            // 수정(16일차): 머리 반지름(두피 층 구분용)은 더 쓰지 않는다 — SetConstraints 주석.
+            notes += $"\n  {skin.name}: {SetConstraints(cloth, skin, headCenter, head.position.y)}";
             EditorUtility.SetDirty(cloth);
             done++;
         }
@@ -144,9 +161,10 @@ public static class TractionRiderClothSetup
     // 수정(15일차, 여섯 번째): 사용자 요청 — 윗머리·앞머리는 고정이 아니라 아주 약한 물리로, 뒷머리 가닥의 움직임을 자연스럽게
     // 받쳐 주는 정도. 그래서 세 층으로 나눈다: 두피에 닿는 안쪽 층(머리 중심에서 머리 반지름 안)은 0, 머리를 덮은 바깥 머리카락과
     // 앞머리는 TopSway(1.2 cm), 머리 본 높이 아래로 늘어진 가닥은 TopSway + 내려간 거리(최대 50 cm) — 경계에서 값이 이어진다.
-    private const float TopSway = 0.012f;
-
-    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float headRadius, float hangStartY)
+    // 수정(16일차): 세 층을 없애고 다섯 번째 기준으로 되돌렸다 — 머리 본 높이 위(머리를 덮은 윗머리)는 0, 아래로 늘어진 가닥만 내려간
+    // 거리만큼(최대 50 cm). 사용자 확인: 바이크가 통통 튈 때 1.2 cm 흔들림이 윗머리·앞머리를 같이 들썩이게 했고, 앞머리가 내려앉으면
+    // 가운데 빈틈으로 두피가 보였다. 앞머리는 아예 Cloth에서 뺐다(RigidHairMeshes). 경계(머리 본 높이)에서 값은 0에서 이어진다.
+    private static string SetConstraints(Cloth cloth, SkinnedMeshRenderer skin, Vector3 headCenter, float hangStartY)
     {
         Vector3[] vertices = cloth.vertices;
         if (vertices == null || vertices.Length == 0) return "정점 없음 — 건너뜀";
@@ -185,7 +203,7 @@ public static class TractionRiderClothSetup
         if (bestMean > 0.6f) return $"정점 좌표계를 못 맞춤(가장 가까운 해석도 머리까지 평균 {bestMean * 100f:0} cm) — 건너뜀";
 
         ClothSkinningCoefficient[] coefficients = cloth.coefficients;
-        int fixedCount = 0, lightCount = 0;
+        int fixedCount = 0;   // 수정(16일차): 약한 흔들림 층(lightCount)은 없어졌다
         float longest = 0f;
         for (int i = 0; i < vertices.Length && i < coefficients.Length; i++)
         {
@@ -194,18 +212,17 @@ public static class TractionRiderClothSetup
             // 수정(15일차, 세 번째): 드리프트로 몸을 눕혀도 머리카락이 원래 모양 그대로였다(사용자 확인) — 거의 풀었다(최대 60 cm).
             // 수정(15일차, 다섯 번째): 기준을 "머리 중심에서 거리" → "머리 본 높이 아래로 내려간 거리"로(함수 머리 주석). 최대 50 cm.
             // 수정(15일차, 여섯 번째): 세 층(함수 위 주석). 두피 안쪽 층만 0, 나머지는 최소 TopSway.
+            // 수정(16일차): 머리 본 높이 위는 0, 아래는 내려간 만큼(최대 50 cm) — 함수 위 주석.
             Vector3 world = toWorld.MultiplyPoint3x4(vertices[i]);
             float below = hangStartY - world.y;
-            bool scalpLayer = Vector3.Distance(world, headCenter) < headRadius;
-            float max = scalpLayer ? 0f : Mathf.Min(TopSway + Mathf.Max(0f, below), 0.5f);
+            float max = Mathf.Min(Mathf.Max(0f, below), 0.5f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;
-            else if (below <= 0f) lightCount++;
             longest = Mathf.Max(longest, max);
         }
         cloth.coefficients = coefficients;
-        return $"정점 {vertices.Length}개, 두피 고정 {fixedCount}개, 약한 흔들림({TopSway * 100f:0.0} cm) {lightCount}개, " +
+        return $"정점 {vertices.Length}개, 머리에 고정(머리 본 높이 위) {fixedCount}개, 늘어진 가닥 {vertices.Length - fixedCount}개, " +
                $"가장 많이 움직이는 끝 {longest * 100f:0} cm " +
                $"(좌표 해석: {candidates[best].Name}, 머리까지 평균 {bestMean * 100f:0} cm)";
     }
