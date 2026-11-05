@@ -125,7 +125,9 @@ public static class TractionRiderClothSetup
             cloth.bendingStiffness = 0.2f;        // 중력·몸 기울기에 따라 늘어지고, 물결이 가닥을 따라 흘러가게
             cloth.damping = 0.2f;                 // 물결이 바로 죽지 않게
             cloth.worldVelocityScale = 0.3f;      // 공기 저항 — 달리면 뒤로 흐르는 정도
-            cloth.worldAccelerationScale = 0.3f;  // 노면 잔진동은 덜, 드리프트 전환처럼 큰 움직임은 보이게
+            // 수정(16일차): 0.3 → 0.1. 명조 느낌(TractionClothWind 머리 주석) — 흐름은 맞바람이 만들고, 차체 잔진동이 가닥을
+            // 위아래로 까딱이게 하는 몫("통통" 후보)은 줄인다. 드리프트 전환 같은 큰 움직임은 맞바람 방향이 바뀌며 여전히 보인다.
+            cloth.worldAccelerationScale = 0.1f;
             cloth.friction = 0.5f;
             cloth.useTethers = true;              // 끝이 고정점에서 너무 멀리 늘어나지 않게(풀어 준 대신 길이는 이것이 지킨다)
             cloth.capsuleColliders = new CapsuleCollider[0];
@@ -215,7 +217,9 @@ public static class TractionRiderClothSetup
             // 수정(16일차): 머리 본 높이 위는 0, 아래는 내려간 만큼(최대 50 cm) — 함수 위 주석.
             Vector3 world = toWorld.MultiplyPoint3x4(vertices[i]);
             float below = hangStartY - world.y;
-            float max = Mathf.Min(Mathf.Max(0f, below), 0.5f);
+            // 수정(16일차): 내려간 거리 × 1.2, 최대 50 → 80 cm. 명조 느낌으로 가닥이 뒤로 떠서 흐르려면 끝이 늘어진 자리에서 멀리
+            // (60 cm 가닥이 뒤로 60° 눕으면 끝이 약 60 cm) 갈 수 있어야 한다. 길이는 테더가 지키므로 늘어나 보이지는 않는다.
+            float max = Mathf.Min(Mathf.Max(0f, below) * 1.2f, 0.8f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;
