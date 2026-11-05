@@ -146,7 +146,17 @@ public static class TractionRiderClothSetup
         }
 
         // 추가 생성(15일차): 속도에 맞춰 돌풍을 넣는 컴포넌트(TractionClothWind). Cloth에는 WindZone이 안 걸려서 따로 둔다.
-        if (animator.GetComponent<TractionClothWind>() == null) Undo.AddComponent<TractionClothWind>(animator.gameObject);
+        TractionClothWind wind = animator.GetComponent<TractionClothWind>();
+        if (wind == null) wind = Undo.AddComponent<TractionClothWind>(animator.gameObject);
+        // 추가 생성(16일차): 바람 값도 여기서 직접 넣는다. 씬에 한 번 저장된 값은 코드 기본값을 바꿔도 따라오지 않는다 — 센 값(맞바람
+        // 14·띄우기 4)이 저장된 뒤 기본값만 낮췄더니 그대로였다. Cloth 값처럼 이 도구를 다시 돌리면 같은 상태가 되게 한다.
+        SerializedObject windSettings = new SerializedObject(wind);
+        windSettings.FindProperty("headwindAt100").floatValue = 5f;
+        windSettings.FindProperty("liftAt100").floatValue = 0f;
+        windSettings.FindProperty("waveAt100").floatValue = 3f;
+        windSettings.FindProperty("waveBaseHz").floatValue = 0.5f;
+        windSettings.FindProperty("waveHzAt100").floatValue = 0.7f;
+        windSettings.ApplyModifiedProperties();
 
         Debug.Log($"[Traction] 머리카락 Cloth 설정 {done}개 — 충돌체: 머리 구(반지름 {headRadius * 100f:0} cm), " +
                   $"가슴·엉덩이 구 쌍(반지름 {shoulder * 0.3f * 100f:0} cm), 어깨 구(반지름 {shoulder * 0.15f * 100f:0} cm){notes}\n" +
@@ -219,7 +229,8 @@ public static class TractionRiderClothSetup
             float below = hangStartY - world.y;
             // 수정(16일차): 내려간 거리 × 1.2, 최대 50 → 80 cm. 명조 느낌으로 가닥이 뒤로 떠서 흐르려면 끝이 늘어진 자리에서 멀리
             // (60 cm 가닥이 뒤로 60° 눕으면 끝이 약 60 cm) 갈 수 있어야 한다. 길이는 테더가 지키므로 늘어나 보이지는 않는다.
-            float max = Mathf.Min(Mathf.Max(0f, below) * 1.2f, 0.8f);
+            // 수정(16일차, 두 번째): 다시 내려간 거리 그대로, 최대 50 cm. 80 cm에서는 가닥이 수평까지 날리며 겉·안 두 겹이 벌어졌다.
+            float max = Mathf.Min(Mathf.Max(0f, below), 0.5f);
             coefficients[i].maxDistance = max;
             coefficients[i].collisionSphereDistance = 0f;
             if (max <= 0f) fixedCount++;

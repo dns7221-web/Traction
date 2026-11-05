@@ -33,11 +33,14 @@ public class TractionClothWind : MonoBehaviour
     // 수정(16일차): 명조 느낌으로 값을 새로 짰다(파일 머리 주석). 예전 필드: gustAt100 8, baseFrequency 0.8, frequencyAt100 1.8,
     // verticalShare 0.5(위아래 출렁임 — 뺐다).
     [Tooltip("시속 100 km(27.8 m/s)에서 머리카락을 뒤로 미는 맞바람(m/s²). 중력(9.8)보다 크면 가닥이 아래보다 뒤로 더 눕는다.")]
-    [SerializeField] private float headwindAt100 = 14f;
-    [Tooltip("시속 100 km에서 머리카락을 띄우는 힘(m/s²). 중력을 일부 덜어 가닥이 축 처지지 않고 떠서 흐르게 한다.")]
-    [SerializeField] private float liftAt100 = 4f;
+    // 수정(16일차, 두 번째): 14 / 4 / 6 → 5 / 0 / 3. 사용자 화면 — 가닥이 수평으로 날리며 찢어지고 그 사이로 안쪽 면(살색)이
+    // 보였다. 이 에셋의 뒷머리는 겉·안 두 겹 껍데기 메시라, 중력보다 센 맞바람과 띄우는 힘으로 뒤집히면 두 겹이 벌어진다.
+    // 맞바람은 중력보다 약하게(뒤로 기울기만), 띄우는 힘은 없앴다. 실제 값은 TractionRiderClothSetup이 씬에 직접 넣는다.
+    [SerializeField] private float headwindAt100 = 5f;
+    [Tooltip("시속 100 km에서 머리카락을 띄우는 힘(m/s²). 크면 가닥이 위로 뒤집혀 안쪽 면이 보인다 — 이 에셋에서는 0.")]
+    [SerializeField] private float liftAt100 = 0f;
     [Tooltip("시속 100 km에서 좌우 물결 세기(m/s²).")]
-    [SerializeField] private float waveAt100 = 6f;
+    [SerializeField] private float waveAt100 = 3f;
     [Tooltip("막 출발했을 때의 좌우 물결 빈도(Hz). 속도가 붙으면 아래 값만큼 더 잦아진다.")]
     [SerializeField] private float waveBaseHz = 0.5f;
     [Tooltip("시속 100 km에서 더해지는 물결 빈도(Hz). 크고 느린 물결이 읽히게 낮게 둔다.")]
