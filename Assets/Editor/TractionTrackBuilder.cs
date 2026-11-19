@@ -87,7 +87,28 @@ public static class TractionTrackBuilder
         // 따로 누르게 두면 언덕을 올린 뒤 울타리가 땅속에 묻히거나 공중에 뜬다.
         TractionTrackBarrier.BuildBarriers();
 
+        // 추가 생성(17일차): 7) 노면 메시. 지형 높이맵은 16비트 정수로 저장돼(지형 높이 600 m) 노면이 1 m 칸마다 미세하게 꺾인다.
+        // 바퀴가 그 꺾임을 밟지 않도록 같은 목표 높이로 매끈한 콜라이더를 지형 바로 위에 깐다. 이유는 TractionTrackRoad 주석.
+        // 지형이 바뀌면 함께 다시 만들어야 하므로 울타리처럼 여기서 같이 만든다.
+        TractionTrackRoad.Build(track, terrain, centerline, centerlineHeights);
+
         ReportTrack(track, centerline, centerlineHeights, origin, size);
+    }
+
+    // 추가 생성(17일차): 지형에 쓰지 않고 노면 목표 높이(중심선 샘플마다 월드 Y)만 다시 계산한다.
+    // Build Road Surface 메뉴가 지형을 통째로 다시 만들지 않고 노면 메시만 새로 깔 때 쓴다. BuildTrack의 1)~2) 단계와 같은 순서·같은
+    // 함수라서 같은 트랙이면 같은 값이 나온다(구릉은 Mathf.PerlinNoise라 실행마다 같다).
+    internal static float[] ComputeCenterlineHeights(Terrain terrain, TractionTrackPath track, List<Vector3> centerline)
+    {
+        TerrainData data = terrain.terrainData;
+        int res = data.heightmapResolution;
+        Vector3 origin = terrain.transform.position;
+        Vector3 size = data.size;
+
+        float[,] heights = BuildHills(res, size.y);
+        float[] cumulative = MeasureCumulative(centerline);
+        AddHillFeatures(heights, res, origin, size, centerline, cumulative, track);
+        return BuildCenterlineHeights(centerline, heights, res, origin, size, track.SampleSpacing, cumulative, track);
     }
 
     // 추가 생성: 중심선 샘플마다 스타트 라인부터의 누적 거리(m). TractionRaceDirector와 같은 방식으로 재야

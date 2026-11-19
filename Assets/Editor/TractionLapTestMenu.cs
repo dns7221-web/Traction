@@ -29,4 +29,12 @@ public static class TractionLapTestMenu
         }
         TractionRideRecorder.RequestRun();
     }
+
+    // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
+    // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
+    [MenuItem("Tools/Traction/Record Body Shake")]
+    public static void RecordBodyShake()
+    {
+        TractionBodyShakeTrace.RequestRun();
+    }
 }

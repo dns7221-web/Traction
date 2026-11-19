@@ -162,7 +162,9 @@ public class TractionSurfaceGrip : MonoBehaviour
         grip = 1f;
         if (wheel == null || !wheel.GetGroundHit(out WheelHit hit)) return false;
 
-        if (hit.collider is TerrainCollider)
+        // 수정(17일차): 지형 위에 덮어 깐 노면 메시(TractionRoadSurface 표시)도 지형처럼 거리로 판정한다. 노면 메시는 갓길까지 덮어서
+        // 아래 "지형이 아니면 아스팔트" 규칙을 타면 갓길(흙)에서도 아스팔트 그립이 걸린다. TryGetComponent는 못 찾아도 할당이 없다.
+        if (hit.collider is TerrainCollider || hit.collider.TryGetComponent(out TractionRoadSurface _))
         {
             float distance = raceDirector.DistanceFromCenterAt(hit.point);
             surface = TractionSurface.Evaluate(track, distance);
