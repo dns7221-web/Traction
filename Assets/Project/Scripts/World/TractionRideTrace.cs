@@ -80,7 +80,11 @@ public class TractionRideTrace
         rows.AppendLine("lap,drift,t_s,dist_m,corner_r,kmh,offset_m,lean_deg,yaw_dps,slip_deg,heading_deg,vy_ms,steer,throttle,brake," +
                         "front_grounded,front_collider,front_normal_y,front_load_n,front_side_slip," +
                         "rear_grounded,rear_collider,rear_normal_y,rear_load_n,rear_side_slip," +
-                        "steer_deg,target_lean_deg,target_yaw_dps,wall_contact,wall_part,wall_normal_y,wall_impulse_ns,wall_push_ms,event");
+                        "steer_deg,target_lean_deg,target_yaw_dps,wall_contact,wall_part,wall_normal_y,wall_impulse_ns,wall_push_ms," +
+                        // 추가 생성(17일차): 피치(+ = 앞이 들림), 롤 속도(린과 같은 부호, + = 왼쪽으로 눕는 중), 밸런스가 이번 스텝에 건
+                        // 롤 각가속도(rad/s²), 공중 자세 보조가 걸렸는지. 테이블탑 넘어짐은 "이륙 순간 롤 속도"가 원인이었는데
+                        // 예전 기록에는 롤 속도 칸이 없어 린의 차분으로 거꾸로 셈해야 했고, 피치는 아예 없었다.
+                        "pitch_deg,roll_rate_dps,balance_accel,air_assist,event");
     }
 
     public int IndexAt(float distance)
@@ -145,12 +149,19 @@ public class TractionRideTrace
         // 목표가 0인지(입력이 안 들어감), 목표는 있는데 실제가 못 따라가는지(벽이 막음)를 이 두 칸으로 가른다.
         float targetLean = balance != null ? balance.TargetLeanAngle : 0f;
         float targetYaw = cornering != null ? -cornering.TargetYawRate * Mathf.Rad2Deg : 0f;
+        // 추가 생성(17일차): 피치·롤 속도·밸런스 출력(헤더 주석). 롤 속도는 밸런스가 쓰는 것과 같은 식(차체 앞축 기준 각속도)이다.
+        float pitch = PitchOf(bike.transform);
+        float rollRate = RollRateOf(body, bike.transform);
+        float balanceAccel = balance != null ? balance.AppliedAcceleration : 0f;
+        int airAssist = balance != null && balance.AirAssistActive ? 1 : 0;
 
+        // 수정(17일차): event 앞에 피치·롤 속도·밸런스 출력·공중 보조 4칸을 붙였다(event는 계속 맨 끝).
         string row = $"{lap},{(drift ? 1 : 0)},{lapTime:0.00},{distance:0.0},{corner:0},{speed * 3.6f:0.0},{side * offset:0.00}," +
                      $"{lean:0.0},{yawRate:0.0},{slip:0.0},{heading:0.0},{body.linearVelocity.y:0.00}," +
                      $"{steer:0.00},{throttle:0.00},{brake:0.00}," +
                      $"{WheelColumns(bike.FrontWheel)},{WheelColumns(bike.RearWheel)}," +
-                     $"{bike.CurrentSteerAngle:0.0},{targetLean:0.0},{targetYaw:0.0},{WallColumns(wall)},{traceEvent}";
+                     $"{bike.CurrentSteerAngle:0.0},{targetLean:0.0},{targetYaw:0.0},{WallColumns(wall)}," +
+                     $"{pitch:0.0},{rollRate:0.0},{balanceAccel:0.00},{airAssist},{traceEvent}";
 
         bool inRange = false;
         foreach (Vector2 range in ranges)
@@ -172,6 +183,20 @@ public class TractionRideTrace
             preTrigger.Enqueue(row);
             while (preTrigger.Count > preTriggerCapacity) preTrigger.Dequeue();
         }
+    }
+
+    // 추가 생성(17일차): 차체 피치(도). + = 앞이 들림. 진행 방향 벡터가 수평면에서 얼마나 위를 보는지다.
+    // 완주 테스트의 점프 요약도 같은 함수를 써서, 요약 줄과 CSV의 숫자가 같은 정의를 갖게 한다.
+    public static float PitchOf(Transform bikeTransform)
+    {
+        return Mathf.Asin(Mathf.Clamp(bikeTransform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+    }
+
+    // 추가 생성(17일차): 롤 속도(도/초). 차체 앞축 기준 각속도라 TractionBikeBalance의 rollRate와 같은 값이고,
+    // 부호도 린과 같다(+ = 린이 왼쪽으로 커지는 중) — 밸런스가 transform.forward로 토크를 걸어 린을 키우는 쪽이 + 이기 때문이다.
+    public static float RollRateOf(Rigidbody body, Transform bikeTransform)
+    {
+        return Vector3.Dot(body.angularVelocity, bikeTransform.forward) * Mathf.Rad2Deg;
     }
 
     // 바퀴 하나의 접지 상태 5칸(접지 여부, 밟은 콜라이더, 접촉 법선 Y, 하중, 옆 슬립).

@@ -75,6 +75,23 @@ public class TractionLapTest : MonoBehaviour
     };
     [Tooltip("벽 접근·사고가 시작되면 그 직전 이만큼(초)을 거슬러 올라가 같이 남긴다. 4초면 100 km/h로 110 m라 크레스트 이륙부터 담긴다.")]
     [SerializeField] private float preTriggerSeconds = 4f;
+    // 추가 생성(17일차): 점프 피처(테이블탑·크레스트) 구간을 트랙에서 읽어 매 랩 기록한다. traceRanges는 5.8 km 코스의 거리로
+    // 박혀 있어서, 1510 m 능선 코스에서는 한 구간도 걸리지 않았다 — 16일차 능선 코스 완주 테스트의 상세 기록이 비어 있던(0행) 이유다.
+    // 트랙을 다시 설계해도 피처 목록을 따라가므로 거리를 손으로 고칠 필요가 없다.
+    [Tooltip("켜면 트랙의 Tabletop·Crest 피처 앞뒤를 매 랩 기록한다(traceRanges에 더해서).")]
+    [SerializeField] private bool traceJumpFeatures = true;
+    [Tooltip("점프 피처 시작 이만큼(m) 앞부터 기록한다. 60 m면 100 km/h로 2초 — 램프에 오르기 전 자세(롤 속도)가 담긴다.")]
+    [SerializeField] private float jumpTraceBefore = 60f;
+    [Tooltip("점프 피처 끝 이만큼(m) 뒤까지 기록한다. 착지 뒤 흔들림이 가라앉는 것까지 본다.")]
+    [SerializeField] private float jumpTraceAfter = 40f;
+
+    // 추가 생성(17일차): 점프 요약. 테이블탑 넘어짐을 고치고 "몇 번 뛰어서 몇 번 넘어졌나, 착지 린이 얼마였나"를 CSV를 열지 않고
+    // 요약 파일만으로 확인하려고 둔다. 원인을 찾을 때는 CSV를 스크립트로 훑어 점프마다 이륙·착지 값을 뽑아야 했다.
+    [Header("점프 요약")]
+    [Tooltip("두 바퀴가 다 뜬 시간이 이보다 짧으면 점프로 치지 않는다(요철에서 잠깐 뜨는 것을 거른다).")]
+    [SerializeField] private float minJumpAirtime = 0.3f;
+    [Tooltip("착지 후 이만큼(초) 동안의 최대 하중·요·린을 본다. 4랩 넘어짐은 착지 0.3초 뒤에 시작됐다.")]
+    [SerializeField] private float postLandingSeconds = 1f;
 
     private TractionTrackPath track;
     private TractionRaceDirector director;
@@ -106,6 +123,28 @@ public class TractionLapTest : MonoBehaviour
     private readonly StringBuilder report = new StringBuilder();
     private int incidentsTotal;
     private int lapsDone;
+
+    // 추가 생성(17일차): 점프 하나(두 바퀴가 다 뜬 순간 ~ 착지 후 postLandingSeconds)의 수치. 부호는 상세 기록과 같다
+    // (린·롤 속도 + = 왼쪽, 피치 + = 앞이 들림).
+    private class Jump
+    {
+        public int lap;
+        public string label;             // 이륙 지점의 피처(예: "Tabletop 1034 m"). 연속 테이블탑 두 개를 따로 센다.
+        public float takeoffDistance, takeoffKmh, takeoffPitch, takeoffLean, takeoffRollRate;
+        public float airTime, airPeakLean;
+        public float lastAirVy;          // 마지막 공중 스텝의 수직 속도 = 착지 순간의 내려오는 속도
+        public bool landed;
+        public float landTime, landLean, landPitch, landVy;
+        public string firstWheel;
+        public int bounces;              // 착지 뒤 다시 뜬 횟수(4랩 넘어짐은 뒷바퀴로 닿았다가 한 번 튀었다)
+        public float peakLoad, peakYaw, peakLean;
+        public string incident;          // 착지 후 관찰 중에 난 사고(넘어짐 등). 없으면 null.
+    }
+
+    // 추가 생성(17일차): 진행 중인 점프(공중이거나 착지 직후 관찰 중). 없으면 null.
+    private Jump jump;
+    private bool wasAirborne;
+    private readonly List<Jump> jumps = new List<Jump>();
 
 #if UNITY_EDITOR
     // 메뉴(TractionLapTestMenu)에서 부른다. SessionState는 Play 진입 때의 도메인 리로드에도 남아서 정적 변수 대신 쓴다.
@@ -236,6 +275,7 @@ public class TractionLapTest : MonoBehaviour
                     // 벽에 붙은 채 떠 있는 시간 — 사람이 말한 "벽에서 퉁퉁 튄다"를 숫자로 본다.
                     if (wallNow) wallAirTime += Time.fixedDeltaTime;
                 }
+                WatchJump(lap, d, speed); // 추가 생성(17일차)
 
                 // --- 사고 판정 ---
                 string incident = null;
@@ -264,12 +304,20 @@ public class TractionLapTest : MonoBehaviour
                     // 추가 생성: 벽에 붙은 채 사고가 나면 리스폰으로 접근 기록이 끊기므로 먼저 남긴다.
                     if (nearWall) LogWallApproach(lap, wallStart, wallEntryKmh, wallPeakOffset, wallPeakLean, wallDrift);
                     Line($"사고: {lap}랩 {incident} @ {Describe(d)} (속도 {speed * 3.6f:0} km/h, 중심선에서 {offset:0.0} m)");
+                    // 추가 생성(17일차): 점프 중이거나 착지 직후면 그 점프에 사고를 붙여 바로 마감한다. 리스폰으로 옮겨진 뒤의 값이
+                    // 착지 수치에 섞이지 않게 리스폰 전에 끝낸다.
+                    if (jump != null)
+                    {
+                        jump.incident = incident;
+                        FinishJump();
+                    }
                     // 수정(14일차): 사고 연출이 맡는 사고(벽 충돌, 넘어짐)는 연출이 리스폰할 때까지 기다린다. 나머지는 예전처럼 직접 되돌린다.
                     bool crashHandles = crash != null && (crash.IsCrashing || (crash.HandlesFalls && incident == "넘어짐"));
                     if (crashHandles) yield return WaitForCrash();
                     else yield return Recover(incident == "넘어짐");
                     slowTime = 0f;
                     nearWall = false;
+                    wasAirborne = false; // 추가 생성(17일차): 리스폰 전 공중 상태가 다음 점프 판정에 남지 않게 한다.
                 }
 
                 if (Time.time - lapStart > lapTimeout)
@@ -293,8 +341,150 @@ public class TractionLapTest : MonoBehaviour
             lapsDone++;
         }
 
+        SummarizeJumps(); // 추가 생성(17일차)
         Line($"결과: {lapsDone}/{laps}랩 완주, 사고 {incidentsTotal}건");
         Finish();
+    }
+
+    // 추가 생성(17일차): 점프 관찰. 물리 스텝마다 부른다.
+    // 두 바퀴가 다 뜨면 이륙 값(속도·피치·린·롤 속도)을 잡고, 공중 시간과 공중 최대 린을 쌓고, 한 바퀴라도 닿으면 착지 값을 잡는다.
+    // 착지 뒤 postLandingSeconds 동안 최대 하중·요·린을 더 보고 한 줄로 마감한다. 착지 직후 다시 뜨는 것은 새 점프가 아니라
+    // 튕김으로 센다 — 4랩 넘어짐처럼 뒷바퀴가 닿았다 튀고 앞바퀴만 닿는 경우를 한 점프로 봐야 착지가 어땠는지 읽힌다.
+    // 직접 상태를 들고 판정하는 이유: 유니티에는 "바퀴가 땅을 떠났다/닿았다" 이벤트가 없고 WheelCollider.isGrounded를 폴링할 수밖에 없다.
+    private void WatchJump(int lap, float distance, float speed)
+    {
+        bool airborne = !bike.IsGrounded;
+        float lean = balance != null ? balance.LeanAngle : 0f;
+        Transform t = bike.transform;
+
+        // 새로 떴는데 앞 점프가 요철에서 잠깐 뜬 것(minJumpAirtime 미만)이었으면, 그 착지 관찰에 이번 이륙을 튕김으로 붙이지 말고
+        // 버린다. 안 그러면 테이블탑 직전 요철의 관찰 창(1초)이 진짜 이륙을 삼킨다.
+        if (airborne && !wasAirborne && jump != null && jump.landed && jump.airTime < minJumpAirtime)
+        {
+            jump = null;
+        }
+
+        if (airborne && jump == null)
+        {
+            jump = new Jump
+            {
+                lap = lap,
+                label = FeatureAt(distance),
+                takeoffDistance = distance,
+                takeoffKmh = speed * 3.6f,
+                takeoffPitch = TractionRideTrace.PitchOf(t),
+                takeoffLean = lean,
+                takeoffRollRate = TractionRideTrace.RollRateOf(body, t),
+            };
+        }
+        if (jump == null)
+        {
+            wasAirborne = airborne;
+            return;
+        }
+
+        if (airborne)
+        {
+            if (!jump.landed)
+            {
+                jump.airTime += Time.fixedDeltaTime;
+                jump.airPeakLean = Mathf.Max(jump.airPeakLean, Mathf.Abs(lean));
+                jump.lastAirVy = body.linearVelocity.y;
+            }
+            else if (!wasAirborne)
+            {
+                jump.bounces++;
+            }
+        }
+        else if (!jump.landed)
+        {
+            jump.landed = true;
+            jump.landTime = Time.time;
+            jump.landLean = lean;
+            jump.landPitch = TractionRideTrace.PitchOf(t);
+            jump.landVy = jump.lastAirVy;
+            bool front = bike.FrontWheel != null && bike.FrontWheel.isGrounded;
+            bool rear = bike.RearWheel != null && bike.RearWheel.isGrounded;
+            jump.firstWheel = front && rear ? "두 바퀴 같이" : front ? "앞바퀴 먼저" : "뒷바퀴 먼저";
+        }
+
+        if (jump.landed)
+        {
+            jump.peakLoad = Mathf.Max(jump.peakLoad, Mathf.Max(WheelLoad(bike.FrontWheel), WheelLoad(bike.RearWheel)));
+            jump.peakYaw = Mathf.Max(jump.peakYaw, Mathf.Abs(body.angularVelocity.y) * Mathf.Rad2Deg);
+            jump.peakLean = Mathf.Max(jump.peakLean, Mathf.Abs(lean));
+            if (Time.time - jump.landTime >= postLandingSeconds) FinishJump();
+        }
+        wasAirborne = airborne;
+    }
+
+    // 추가 생성(17일차): 진행 중인 점프를 한 줄로 남기고 목록에 넣는다. 요철에서 잠깐 뜬 것(minJumpAirtime 미만)은 버린다.
+    private void FinishJump()
+    {
+        Jump j = jump;
+        jump = null;
+        if (j == null || j.airTime < minJumpAirtime) return;
+        jumps.Add(j);
+
+        string landing = j.landed
+            ? $"착지 린 {j.landLean:+0.0;-0.0;0.0}°, 피치 {j.landPitch:+0.0;-0.0;0.0}°, 수직 {j.landVy:0.0} m/s, {j.firstWheel}" +
+              (j.bounces > 0 ? $", 튕김 {j.bounces}번" : "") +
+              $", 최대 하중 {j.peakLoad:0} N / 착지 후 {postLandingSeconds:0.#}초 최대 요 {j.peakYaw:0}°/s, 최대 린 {j.peakLean:0.0}°"
+            : "착지 전에 끝남";
+        Line($"점프: {j.lap}랩 {j.label} @ {j.takeoffDistance:0} m — 이륙 {j.takeoffKmh:0} km/h, 피치 {j.takeoffPitch:+0.0;-0.0;0.0}°, " +
+             $"린 {j.takeoffLean:+0.0;-0.0;0.0}°, 롤 속도 {j.takeoffRollRate:+0;-0;0}°/s / 체공 {j.airTime:0.00}초, " +
+             $"공중 최대 린 {j.airPeakLean:0.0}° / {landing}{(j.incident != null ? $" → {j.incident}" : "")}");
+    }
+
+    // 추가 생성(17일차): 점프 피처별 요약 한 줄씩. 결과 줄 바로 위에 남겨 "테이블탑 넘어짐 0회"를 한눈에 확인한다.
+    private void SummarizeJumps()
+    {
+        if (jump != null) FinishJump();
+
+        List<string> labels = new List<string>();
+        foreach (Jump j in jumps)
+        {
+            if (!labels.Contains(j.label)) labels.Add(j.label);
+        }
+
+        foreach (string label in labels)
+        {
+            int count = 0, accidents = 0;
+            float maxLandLean = 0f, maxRollRate = 0f, minAir = float.MaxValue, maxAir = 0f;
+            foreach (Jump j in jumps)
+            {
+                if (j.label != label) continue;
+                count++;
+                if (j.incident != null) accidents++;
+                if (j.landed) maxLandLean = Mathf.Max(maxLandLean, Mathf.Abs(j.landLean));
+                maxRollRate = Mathf.Max(maxRollRate, Mathf.Abs(j.takeoffRollRate));
+                minAir = Mathf.Min(minAir, j.airTime);
+                maxAir = Mathf.Max(maxAir, j.airTime);
+            }
+            Line($"점프 요약: {label} {count}회 — 사고 {accidents}회, 착지 린 최대 {maxLandLean:0.0}°, " +
+                 $"이륙 롤 속도 최대 {maxRollRate:0}°/s, 체공 {minAir:0.00}~{maxAir:0.00}초");
+        }
+    }
+
+    // 추가 생성(17일차): 이 거리에 걸친 점프 피처 이름. 테이블탑·크레스트를 먼저 찾고(능선 Hill 안에 Crest가 들어 있다),
+    // 없으면 아무 피처, 그것도 없으면 "지형"(피처 밖에서 뜬 것)이다. 앞뒤 20 m 여유는 Describe와 같다.
+    private string FeatureAt(float distance)
+    {
+        string any = null;
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            if (distance < f.startDistance - 20f || distance > f.EndDistance + 20f) continue;
+            string name = $"{f.kind} {f.startDistance:0} m";
+            if (f.kind == TractionFeatureKind.Tabletop || f.kind == TractionFeatureKind.Crest) return name;
+            if (any == null) any = name;
+        }
+        return any ?? "지형";
+    }
+
+    // 추가 생성(17일차): 바퀴 하나가 지금 받는 하중(N). 떠 있으면 0.
+    private static float WheelLoad(WheelCollider wheel)
+    {
+        return wheel != null && wheel.GetGroundHit(out WheelHit hit) ? hit.force : 0f;
     }
 
     // 계획 속도를 따라가도록 스로틀·브레이크를 주고, 중심선 앞쪽 점을 향해 조향한다.
@@ -357,7 +547,18 @@ public class TractionLapTest : MonoBehaviour
     // 받아 속도 계획만 세운다 — 기록과 계획이 같은 거리 좌표를 쓰게 하려는 것이다.
     private void BuildPlan()
     {
-        trace = new TractionRideTrace(track, bike, traceRanges, preTriggerSeconds);
+        // 수정(17일차): traceRanges에 트랙의 점프 피처 구간을 더해서 넘긴다(필드 주석). 거리 0 아래로는 자른다 — 결승선 직후
+        // 피처라면 앞쪽 몇십 m가 빠지지만, 지금 두 코스 모두 점프 피처가 결승선에서 100 m 넘게 떨어져 있다.
+        List<Vector2> ranges = new List<Vector2>(traceRanges);
+        if (traceJumpFeatures)
+        {
+            foreach (TractionTrackFeature f in track.Features)
+            {
+                if (f.kind != TractionFeatureKind.Tabletop && f.kind != TractionFeatureKind.Crest) continue;
+                ranges.Add(new Vector2(Mathf.Max(0f, f.startDistance - jumpTraceBefore), f.EndDistance + jumpTraceAfter));
+            }
+        }
+        trace = new TractionRideTrace(track, bike, ranges.ToArray(), preTriggerSeconds);
         List<Vector3> line = trace.Centerline;
         cumulative = trace.Cumulative;
         radius = trace.Radius;
