@@ -49,6 +49,8 @@ public class TractionRaceDirector : MonoBehaviour
     [SerializeField] private Key jumpPracticeKey = Key.F6;
     [Tooltip("점프 피처 시작 몇 m 앞에 세울지. 바로 앞 피처와 5 m보다 가까워지면 그 끝 5 m 뒤로 줄인다(요철 위에 세우지 않게).")]
     [SerializeField] private float jumpPracticeRunUp = 150f;
+    [Tooltip("이 반경(m)보다 좁은 코너는 도움닫기에 넣지 않는다. 조향 없이 W만 눌러도 점프대에 똑바로 들어가게 하려는 것이다.")]
+    [SerializeField] private float jumpPracticeStraightRadius = 300f; // 추가 생성(17일차)
 
     // 추가 생성: 게임 시작 시 동작.
     [Header("시작")]
@@ -244,7 +246,18 @@ public class TractionRaceDirector : MonoBehaviour
             if (f.EndDistance > next.startDistance || f.startDistance >= next.startDistance) continue;
             runUp = Mathf.Min(runUp, next.startDistance - f.EndDistance - 5f);
         }
-        runUp = Mathf.Max(20f, runUp);
+        // 수정(17일차): 도움닫기는 점프 앞 직선 안에서만 잡는다. 능선 코스 첫 테이블탑은 앞 60 m만 직선이고 그 앞이 반경 45 m
+        // 우코너라, 150 m 앞에 세우면 W만 눌러서는 코너 바깥 울타리에 박혔다(직접 주행 시험 첫 실행). 점프 시작에서 거꾸로 걸어가며
+        // 반경이 jumpPracticeStraightRadius보다 좁아지는 곳에서 멈춘다. 반경은 레이스 디렉터와 같은 8 m 현 기준(TractionTrackPath.RadiusAt)이다.
+        int startIndex = IndexAtDistance(next.startDistance);
+        float straight = 0f;
+        for (int k = 1; k < centerline.Count && straight < runUp; k++)
+        {
+            int i = (startIndex - k + centerline.Count) % centerline.Count;
+            if (track.RadiusAt(centerline, i) < jumpPracticeStraightRadius) break;
+            straight += Vector3.Distance(centerline[i], centerline[(i + 1) % centerline.Count]);
+        }
+        runUp = Mathf.Max(20f, Mathf.Min(runUp, straight));
         PlaceAtDistance(next.startDistance - runUp);
         Debug.Log($"[RaceDirector] 점프 연습: {next.kind} {next.startDistance:0} m 앞 {runUp:0} m에 세움");
     }
