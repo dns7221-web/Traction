@@ -47,6 +47,18 @@ public class TractionBikeAudio : MonoBehaviour
     // 추가 생성: 스로틀(부하)이 소리에 반영되는 속도(1/s). 키보드 스로틀은 0/1이라 그대로 쓰면 W를 누르는 순간
     // 음량이 계단처럼 튄다. 실제 엔진도 부하가 걸려 소리가 커지기까지 0.1~0.2초가 걸린다.
     private const float LoadResponse = 10f;
+    // 추가 생성(17일차): 뒷바퀴 헛돌기가 rpm에 반영되는 방식. 아래 UpdateEngine의 "수정(17일차)" 주석 참고.
+    // 오를 때는 느리게(약 0.7초에 63%), 내릴 때는 빠르게(약 0.17초에 63%) 따라간다. 상한은 최고속 비율 단위다.
+    private const float WheelSpinRise = 1.5f;
+    private const float WheelSpinFall = 6f;
+    private const float WheelSpinMax = 0.3f;
+
+    [Header("음량")]
+    // 추가 생성(17일차): 사용자 요청 — 오토바이 소리 전체를 줄인다. AudioSource 인스펙터의 Volume은 이 스크립트가 매 프레임
+    // 덮어써서 소용이 없고, 씬에 저장된 maxVolume·idleVolume을 바꾸려면 씬을 고쳐야 한다. 새 필드는 씬에 값이 없어서
+    // 아래 기본값이 그대로 들어가므로 씬을 건드리지 않고 바로 적용된다. 0.5는 약 -6 dB.
+    [Tooltip("엔진·바람 소리 전체에 곱하는 음량. 0.5면 원래 크기의 절반(약 -6 dB).")]
+    [SerializeField, Range(0f, 1f)] private float overallVolume = 0.5f;
 
     [Header("엔진 소리")]
     [SerializeField] private float minPitch = 0.7f;
@@ -64,6 +76,7 @@ public class TractionBikeAudio : MonoBehaviour
     private TractionBikeController controller;
     private float rpm;
     private float load;          // 0 = 스로틀 뗌, 1 = 끝까지. LoadResponse로 다듬은 값.
+    private float wheelSpin;     // 뒷바퀴가 차체보다 빨리 도는 만큼(최고속 비율). WheelSpinRise/Fall로 다듬은 값.
     private int gear;
     private float engineLevel;   // 0 = 꺼짐, 1 = 완전히 켜짐. 페이드용.
     private bool warned;
@@ -145,7 +158,17 @@ public class TractionBikeAudio : MonoBehaviour
         float wheelSpeed01 = 0f;
         WheelCollider rear = controller.RearWheel;
         if (rear != null) wheelSpeed01 = Mathf.Abs(rear.rpm) * rear.radius * (2f * Mathf.PI / 60f) / maxSpeed;
-        float targetRpm = Mathf.Max(speed01, wheelSpeed01) / GearTopSpeed(gear);
+
+        // 수정(17일차): 엔진음이 "애애애앵 애애애앵" 하고 뚝뚝 끊기던 원인. 전에는 rpm = max(차체 속도, 바퀴 속도)였는데,
+        // 차체가 노면에서 톡톡 튀어 뒷바퀴가 0.1초만 떠도 모터 토크(900 N·m)가 가벼운 바퀴를 순식간에 돌려 바퀴 표면 속도가
+        // 최고속을 넘었다 — rpm이 레드존으로 튀었다가 착지하면 다시 떨어지기를 반복했다. 클립(5.6초 심리스 루프, 106.8 Hz 고정)은
+        // 이음매·피치 모두 정상이라 소리 쪽 문제가 아니었다.
+        // 이제 바퀴가 차체보다 빨리 도는 초과분만 떼어 오를 때는 느리게, 내릴 때는 빠르게 따라가게 하고 상한을 둔다. 짧게
+        // 뜨는 건 묻히고, 점프처럼 오래 떠서 스로틀을 감으면 여전히 회전이 오르는 소리가 난다.
+        float spinTarget = Mathf.Min(Mathf.Max(0f, wheelSpeed01 - speed01), WheelSpinMax);
+        float spinRate = spinTarget > wheelSpin ? WheelSpinRise : WheelSpinFall;
+        wheelSpin = Mathf.Lerp(wheelSpin, spinTarget, 1f - Mathf.Exp(-spinRate * Time.deltaTime));
+        float targetRpm = (speed01 + wheelSpin) / GearTopSpeed(gear);
 
         // 추가 생성: 스로틀은 피치가 아니라 부하(음량)로 들려준다. 전에는 스로틀을 떼면 rpm을 18% 깎았는데,
         // 기어가 물린 엔진의 rpm은 바퀴에 묶여 있어서 실제로는 떨어지지 않는다 — 클러치가 미끄러지는 소리처럼 들렸다.
@@ -171,7 +194,7 @@ public class TractionBikeAudio : MonoBehaviour
         // 움직이는 정도는 속도(SilentBelowSpeed에서 0, 그 위로 갈수록 1)와 스로틀 부하(load) 중 큰 쪽이다. 그래서 정지에서 W를 누르면
         // 출발하기 전부터 부하로 소리가 살아나고, 멈춰서 스로틀을 떼면 load가 LoadResponse 속도로 줄어 뚝 끊기지 않고 잦아든다.
         float moving = Mathf.Max(load, Mathf.Clamp01(speed / SilentBelowSpeed));
-        engineSource.volume = Mathf.Lerp(idleVolume, maxVolume, loudness) * engineLevel * moving;
+        engineSource.volume = Mathf.Lerp(idleVolume, maxVolume, loudness) * engineLevel * moving * overallVolume;
     }
 
     // 추가 생성(16일차): 이 속도(m/s, 걷는 빠르기 정도)에서 엔진음이 다 살아난다. 그 아래로 내려갈수록 줄어 정지하면 0.
@@ -192,6 +215,6 @@ public class TractionBikeAudio : MonoBehaviour
         float range = Mathf.Max(1f, controller.MaxSpeed - windStartSpeed);
         float t = Mathf.Clamp01((speed - windStartSpeed) / range);
         // 바람 소리는 속도에 선형이 아니라 제곱에 가깝게 커진다(항력과 같은 이유).
-        windSource.volume = t * t * windMaxVolume * engineLevel;
+        windSource.volume = t * t * windMaxVolume * engineLevel * overallVolume;
     }
 }
