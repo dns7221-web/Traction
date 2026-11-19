@@ -8,8 +8,8 @@ using UnityEngine.Rendering;
 //
 // 증상: 평지를 직진해도 차체가 아주 조금씩 "톡톡" 튄다. 16일차 기록에서 차체 위아래 가속도가 물리 스텝(0.02초)마다 부호를 바꾸며 ±수 m/s²를 오갔다.
 //
-// 원인: 노면이 지형(Terrain) 높이맵이다. 높이맵은 칸 0.98 m(2049² / 2000 m)이고, 높이는 16비트 정수에 지형 전체 높이 600 m(국경 산맥 때문)를
-// 담아서 한 단계가 약 9~18 mm다. 매끈한 목표 높이를 써 넣어도 칸마다 반올림되니 직선 노면의 경사가 1 m마다 약 1%씩 들쭉날쭉하다.
+// 원인: 노면이 지형(Terrain) 높이맵이다. 높이맵은 칸 0.98 m(2049² / 2000 m)이고, 높이는 정수 0~32766에 지형 전체 높이 600 m(국경 산맥 때문)를
+// 담아서 한 단계가 약 18 mm다(지형 에셋 원본에서 최댓값 범위 확인). 매끈한 목표 높이를 써 넣어도 칸마다 반올림되니 직선 노면의 경사가 1 m마다 약 1%씩 들쭉날쭉하다.
 // 시속 108 km(30 m/s)면 바퀴가 1초에 약 30번, 매번 0.3 m/s 안팎의 위아래 속도 변화를 받는다.
 // WheelCollider에는 타이어 변형이 없어서(접지점이 노면을 그대로 따라감) 이 속도 변화가 댐퍼(약 2,400 N·s/m)를 거쳐 그대로 힘이 된다 —
 // 계산상 차체 가속도 약 5 m/s² rms로, 기록에서 잰 크기와 맞는다. 언덕이나 노면 높이 계산식이 잘못된 게 아니라 "저장 정밀도" 문제다.
@@ -29,7 +29,7 @@ public static class TractionTrackRoad
     internal const string ObjectName = "TrackRoadSurface";
     private const string MeshPath = "Assets/Project/Meshes/TrackRoadSurface.asset";
 
-    // 노면 메시를 목표 높이보다 이만큼(m) 위에 깐다. 지형 높이는 16비트 반올림으로 목표에서 최대 약 ±9 mm 벗어나므로, 그보다 높아야
+    // 노면 메시를 목표 높이보다 이만큼(m) 위에 깐다. 지형 높이는 정수 반올림으로 목표에서 최대 약 ±9 mm(한 단계 18 mm의 절반) 벗어나므로, 그보다 높아야
     // 바퀴가 어디서나 메시를 먼저 맞힌다. 2 cm 뜨는 건 화면에서 보이지 않는다.
     public const float Lift = 0.02f;
     // 노면 메시 바깥 끝(갓길 끝) 밖으로 이만큼(m) 비스듬히 내려가는 가장자리. 메시 끝에서 지형으로 2 cm 뚝 떨어지면
@@ -212,6 +212,7 @@ public static class TractionTrackRoad
         float[] terrainY = new float[count];
         float minGap = float.PositiveInfinity, maxGap = float.NegativeInfinity;
         int poking = 0, checkedPoints = 0;
+        bool[] pokingAt = new bool[count]; // 추가 생성(17일차): 샘플마다 닿은 점이 있었나(아래에서 꺾임 근처인지 가른다)
 
         for (int i = 0; i < count; i++)
         {
@@ -227,7 +228,11 @@ public static class TractionTrackRoad
                 float gap = meshY - groundY;
                 minGap = Mathf.Min(minGap, gap);
                 maxGap = Mathf.Max(maxGap, gap);
-                if (gap < 0.003f) poking++;
+                if (gap < 0.003f)
+                {
+                    poking++;
+                    pokingAt[i] = true;
+                }
                 checkedPoints++;
             }
         }
@@ -240,19 +245,46 @@ public static class TractionTrackRoad
             meshD2.Add(Mathf.Abs(heights[i + 1] - 2f * heights[i] + heights[i - 1]));
         }
 
-        string message = $"[Traction] 노면 메시 생성 — 샘플 {count}개, 정점 {mesh.vertexCount}개, 폭 ±{halfWidth:0.0} m(+가장자리 {SkirtWidth} m), 지형 위 {Lift * 100f:0} cm.\n" +
-                         $"  메시 − 지형 틈: 최소 {minGap * 1000f:0.0} mm, 최대 {maxGap * 1000f:0.0} mm (지형이 메시 3 mm 안까지 올라온 점 {poking}/{checkedPoints})\n" +
-                         $"  꺾임(0.8 m 간격 2차 차분): 지형 rms {Rms(terrainD2) * 1000f:0.00} mm·중앙값 {Median(terrainD2) * 1000f:0.00} mm → " +
-                         $"메시 rms {Rms(meshD2) * 1000f:0.00} mm·중앙값 {Median(meshD2) * 1000f:0.00} mm";
-        if (poking > 0)
+        // 추가 생성(17일차): 지형이 메시에 닿은 점을 "설계한 꺾임(점프대·요철·골) 근처"와 "평범한 노면"으로 나눠 센다.
+        // 첫 실행(Showcase, 45/5658점)을 지형 원본 데이터로 따져 보니 평범한 노면에서는 메시가 지형보다 11~29 mm 위로 한 점도 안 닿았고,
+        // 닿은 점은 전부 점프대·요철 구간이었다. 1 m 칸 지형은 날카로운 모서리를 깎아 버려서(볼록한 곳은 낮게, 오목한 곳은 높게) 생기는 차이라
+        // Build Track을 다시 돌려도 그대로다. 그래서 그곳은 경고하지 않고, 평범한 노면에서 닿을 때만 경고한다(그때는 지형과 메시의 계산이 어긋난 것).
+        int pokingPlain = 0, pokingSharp = 0;
+        for (int i = 0; i < count; i++)
         {
-            // 몇 점이면 바퀴가 잠깐 지형을 밟는 정도라 괜찮다. 많으면 Build Track으로 지형과 메시를 같은 계산에서 다시 만든다.
-            Debug.LogWarning(message + "\n  지형이 메시에 닿을 만큼 올라온 점이 있다 — 많으면 Build Track을 다시 돌려 지형과 메시를 같이 새로 만들 것.");
+            if (!pokingAt[i]) continue;
+            if (IsSharpBend(heights, i, count)) pokingSharp++;
+            else pokingPlain++;
+        }
+
+        string message = $"[Traction] 노면 메시 생성 — 샘플 {count}개, 정점 {mesh.vertexCount}개, 폭 ±{halfWidth:0.0} m(+가장자리 {SkirtWidth} m), 지형 위 {Lift * 100f:0} cm.\n" +
+                         $"  메시 − 지형 틈: 최소 {minGap * 1000f:0.0} mm, 최대 {maxGap * 1000f:0.0} mm (지형이 메시 3 mm 안까지 올라온 점 {poking}/{checkedPoints}: " +
+                         $"점프대·요철 근처 {pokingSharp}곳, 평범한 노면 {pokingPlain}곳)\n" +
+                         $"  꺾임(0.8 m 간격 2차 차분): 지형 rms {Rms(terrainD2) * 1000f:0.00} mm·중앙값 {Median(terrainD2) * 1000f:0.00} mm → " +
+                         $"메시 rms {Rms(meshD2) * 1000f:0.00} mm·중앙값 {Median(meshD2) * 1000f:0.00} mm (rms에는 의도한 점프대·요철이 들어 있다)";
+        // 수정(17일차): 평범한 노면에서 닿았을 때만 경고한다(위 주석).
+        if (pokingPlain > 0)
+        {
+            Debug.LogWarning(message + "\n  평범한 노면에서 지형이 메시에 닿았다 — 지형과 메시를 다른 트랙 상태로 만든 것일 수 있다. Build Track을 다시 돌려 둘을 같이 새로 만들 것.");
         }
         else
         {
             Debug.Log(message);
         }
+    }
+
+    // 추가 생성(17일차): 샘플 i 앞뒤 3개(약 ±2.4 m) 안에서 노면 목표 높이가 0.8 m 간격 2차 차분으로 SharpBend 넘게 꺾이면 true.
+    // 8 mm는 곡률 반지름 약 80 m — 이보다 완만하면 1 m 칸 지형의 오차가 2 mm 아래라 2 cm 띄운 메시에 닿을 수 없다.
+    // 언덕(반지름 수백 m)은 여기에 안 걸리고, 점프대 입구·끝, 요철, 골 바닥이 걸린다.
+    private const float SharpBend = 0.008f;
+
+    private static bool IsSharpBend(float[] heights, int i, int count)
+    {
+        for (int k = Mathf.Max(1, i - 3); k <= Mathf.Min(count - 2, i + 3); k++)
+        {
+            if (Mathf.Abs(heights[k + 1] - 2f * heights[k] + heights[k - 1]) > SharpBend) return true;
+        }
+        return false;
     }
 
     private static float Rms(List<float> values)

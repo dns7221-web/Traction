@@ -11,7 +11,8 @@ using UnityEngine;
 // 렌더 프레임 시간(약 6 ms)으로 나눠서 실제보다 약 3배 크게 찍혔고, 물리 스텝이 없던 프레임은 0이 섞였다. 그래서 이 기록기는
 // FixedUpdate에서 물리 스텝 시간(0.02초)으로 나눈다.
 //
-// 재는 것(직진 조건을 만족하는 스텝만 — 속도 minSpeed 이상, 좌우 기울기 maxLean 미만, 두 바퀴 모두 접지):
+// 재는 것(직진 조건을 만족하는 스텝만 — 속도 minSpeed 이상, 좌우 기울기 maxLean 미만, 두 바퀴 모두 접지, 착지 뒤 settleSeconds 지남):
+// (요약 아래에 직진 구간별 줄도 남긴다 — 깔기 전/후는 같은 장소 구간끼리 비교한다)
 // - 차체 위아래 가속도: 제곱평균(rms)·최대, 1초당 '톡'(tapAccel 넘는 스텝) 횟수. 눈에 보이는 "톡톡"에 가장 가까운 숫자.
 // - 바퀴가 밟은 면의 높이 잡음: 바퀴 접지점 높이의 2차 차분(이웃 세 스텝 y[i+1] − 2·y[i] + y[i−1])의 rms(mm).
 //   매끈한 언덕이면 곡률 때문에 1 mm 안팎만 남고, 노면이 1 m마다 꺾이면 커진다. 원인이 "노면"인지 "서스펜션"인지 가르는 열.
@@ -36,6 +37,10 @@ public class TractionBodyShakeTrace : MonoBehaviour
     [SerializeField] private float tapAccel = 4f;
     [Tooltip("한 물리 스텝에 이 거리(m) 넘게 옮겨지면 리스폰(T·F5·크래쉬)으로 보고 그 스텝은 버린다. 40 m/s여도 한 스텝에 0.8 m다.")]
     [SerializeField] private float teleportDistance = 2f;
+    // 추가 생성(17일차): 첫 깐 뒤 측정에서 크레스트 점프 착지 충격(258 m/s² 한 스텝)과 그 뒤 출렁임이 "직진"으로 섞여 요약 rms가 14로 튀었다.
+    // 착지 출렁임은 노면 잔진동이 아니라 서스펜션의 정상 반응이므로 뺀다.
+    [Tooltip("바퀴 하나라도 떴다가 내려오면 이 시간(초) 동안은 착지 출렁임으로 보고 재지 않는다.")]
+    [SerializeField] private float settleSeconds = 1f;
 
     // 물리 스텝 하나의 기록.
     private struct Sample
@@ -56,6 +61,7 @@ public class TractionBodyShakeTrace : MonoBehaviour
     private float validSeconds;
     private bool saved;
     private string runStamp;
+    private float lastAirTime = float.NegativeInfinity; // 추가 생성(17일차): 마지막으로 바퀴가 뜬 시각
 
 #if UNITY_EDITOR
     // 메뉴(TractionLapTestMenu)에서 부른다. Play 중이면 바로 붙이고, 아니면 표시를 남기고 Play에 들어간다.
@@ -150,7 +156,10 @@ public class TractionBodyShakeTrace : MonoBehaviour
             s.rearLoad = rearHit.force;
             s.rearOnRoad = rearHit.collider != null && rearHit.collider.TryGetComponent(out TractionRoadSurface _);
         }
-        s.valid = frontGrounded && rearGrounded && s.speed > minSpeed && Mathf.Abs(s.lean) < maxLean;
+        // 수정(17일차): 착지 뒤 settleSeconds 동안은 빼는 조건을 더했다(필드 주석).
+        if (!frontGrounded || !rearGrounded) lastAirTime = s.time;
+        bool settled = s.time - lastAirTime >= settleSeconds;
+        s.valid = frontGrounded && rearGrounded && settled && s.speed > minSpeed && Mathf.Abs(s.lean) < maxLean;
 
         if (samples.Count < MaxSamples) samples.Add(s);
         lastVelocity = velocity;
@@ -213,6 +222,9 @@ public class TractionBodyShakeTrace : MonoBehaviour
             "접지면 높이 잡음(2차 차분 rms) 앞 {7:0.0} mm·뒤 {8:0.0} mm | 하중 표준편차 앞 {9:0} N·뒤 {10:0} N | 노면 메시 밟음 {11:0}%",
             validSeconds, meanKmh, partial ? " (Play 종료로 중간 저장)" : "", accelRms, accelMax, tapAccel, tapsPerSecond,
             frontRoughMm, rearRoughMm, frontLoadStd, rearLoadStd, roadShare);
+        // 추가 생성(17일차): 직진 구간별 줄. 전체 요약에는 크레스트 꼭대기·골 바닥처럼 일부러 만든 피처의 하중 변화가 섞이므로,
+        // 노면 메시를 깔기 전/후는 "같은 높이(같은 장소)·같은 속도" 구간끼리 비교한다.
+        summary += RunBreakdown();
 
         // --- 파일 ---
         string logs = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs"));
@@ -250,6 +262,43 @@ public class TractionBodyShakeTrace : MonoBehaviour
             count++;
         }
         return count > 0 ? (float)System.Math.Sqrt(sum / count) : 0f;
+    }
+
+    // 추가 생성(17일차): 직진 조건이 끊기지 않고 0.5초 넘게 이어진 구간마다 한 줄씩 만든다.
+    // 높이(앞바퀴 접지점 Y)는 장소를 가리키는 표시 — 같은 출발 직선은 매번 같은 높이에서 시작한다.
+    private string RunBreakdown()
+    {
+        StringBuilder text = new StringBuilder();
+        int start = -1;
+        for (int i = 0; i <= samples.Count; i++)
+        {
+            bool valid = i < samples.Count && samples[i].valid;
+            if (valid && start < 0) start = i;
+            if (valid || start < 0) continue;
+
+            int count = i - start;
+            if (count >= 25)
+            {
+                double accelSq = 0, speedSum = 0;
+                float accelMax = 0f;
+                int taps = 0;
+                for (int k = start; k < i; k++)
+                {
+                    float a = samples[k].accelUp;
+                    accelSq += a * a;
+                    accelMax = Mathf.Max(accelMax, Mathf.Abs(a));
+                    if (Mathf.Abs(a) > tapAccel) taps++;
+                    speedSum += samples[k].speed;
+                }
+                float seconds = count * Time.fixedDeltaTime;
+                text.Append(string.Format(CultureInfo.InvariantCulture,
+                    "{0}    구간 {1:0.0}초({2:0} km/h, 높이 {3:0.0} m에서 시작): rms {4:0.00} m/s², 최대 {5:0.0}, '톡' {6:0.0}회/초",
+                    System.Environment.NewLine, seconds, speedSum / count * 3.6, samples[start].frontY,
+                    System.Math.Sqrt(accelSq / count), accelMax, taps / seconds));
+            }
+            start = -1;
+        }
+        return text.ToString();
     }
 
     // 합과 제곱합으로 표준편차를 낸다. 샘플을 한 번만 훑으려고 이렇게 했다.

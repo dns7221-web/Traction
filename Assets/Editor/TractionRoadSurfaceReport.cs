@@ -36,7 +36,8 @@ public static class TractionRoadSurfaceReport
         Vector3 size = data.size;
         StringBuilder text = new StringBuilder();
         text.AppendLine($"지형: 크기 {size.x:0} × {size.z:0} m, 높이 {size.y:0} m, 높이맵 {res}×{res} → 칸 {size.x / (res - 1):0.000} m, " +
-                        $"16비트 높이 한 칸 {size.y / 65535f * 1000f:0.0} mm");
+                        // 수정(17일차): 65535 → 32766. 유니티 지형은 높이를 정수 0~32766으로 저장한다(지형 에셋 원본에서 확인) — 한 칸이 생각의 2배였다.
+                        $"높이 정수 한 칸 {size.y / 32766f * 1000f:0.0} mm");
 
         // 중심선을 10 cm 간격으로 다시 찍는다.
         List<Vector3> centerline = track.SampleCenterline();
