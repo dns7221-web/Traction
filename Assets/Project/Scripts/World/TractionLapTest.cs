@@ -549,15 +549,9 @@ public class TractionLapTest : MonoBehaviour
     {
         // 수정(17일차): traceRanges에 트랙의 점프 피처 구간을 더해서 넘긴다(필드 주석). 거리 0 아래로는 자른다 — 결승선 직후
         // 피처라면 앞쪽 몇십 m가 빠지지만, 지금 두 코스 모두 점프 피처가 결승선에서 100 m 넘게 떨어져 있다.
+        // 구간 계산은 직접 주행 기록기와 같이 쓰도록 TractionRideTrace.JumpRanges에 있다.
         List<Vector2> ranges = new List<Vector2>(traceRanges);
-        if (traceJumpFeatures)
-        {
-            foreach (TractionTrackFeature f in track.Features)
-            {
-                if (f.kind != TractionFeatureKind.Tabletop && f.kind != TractionFeatureKind.Crest) continue;
-                ranges.Add(new Vector2(Mathf.Max(0f, f.startDistance - jumpTraceBefore), f.EndDistance + jumpTraceAfter));
-            }
-        }
+        if (traceJumpFeatures) ranges.AddRange(TractionRideTrace.JumpRanges(track, jumpTraceBefore, jumpTraceAfter));
         trace = new TractionRideTrace(track, bike, ranges.ToArray(), preTriggerSeconds);
         List<Vector3> line = trace.Centerline;
         cumulative = trace.Cumulative;

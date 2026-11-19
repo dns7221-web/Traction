@@ -68,6 +68,13 @@ public class TractionBikeBalance : MonoBehaviour
     // 공중 보조가 낼 수 있는 롤 각가속도 상한(rad/s²). 이륙 롤 초당 45°(능선 코스 60 m 테이블탑의 최악)를 0.2초 안에
     // 멈추는 데 4 rad/s²면 되므로, 지상 상한(40)보다 한참 낮춰 "보조가 때린 것처럼" 보이지 않게 한다.
     [SerializeField] private float maxAirAngularAcceleration = 10f;
+    // 추가 생성(17일차, 두 번째 수정): 공중 피치 보조의 목표 상한(도). 롤만 잡은 첫 수정 뒤 완주 테스트에서, 첫 테이블탑을 넘는
+    // 순간 앞이 초당 77°씩 숙어 들어 −70~−80°로 고꾸라지며 착지했다(6랩 중 5랩, 4랩 넘어짐). 램프(12°) 끝에서 앞바퀴가 먼저
+    // 떠나고 뒷바퀴는 아직 램프에 밀려 올라가는 동안 생긴 회전이 공중에서 그대로 남은 것이다. 브레이크를 안 잡은 랩에서도
+    // 똑같이 나서 자동 주행의 속도 조절 탓만은 아니었다. 실제로는 라이더가 공중에서 스로틀·브레이크와 몸으로 앞을 맞춘다.
+    // 피치 목표는 "지금 날아가는 방향"(속도 벡터의 기울기)이다 — 앞이 포물선을 따라 내려가 착지 경사와 비슷하게 닿는다.
+    // 상한은 거의 수직으로 떨어질 때 목표가 따라 수직이 되지 않게 막는다(착지 경사는 5~12°라 20°면 충분하다).
+    [SerializeField] private float maxAirPitchTarget = 20f;
 
     private Rigidbody body;
     private TractionBikeController controller;
@@ -80,6 +87,8 @@ public class TractionBikeBalance : MonoBehaviour
     public bool HasGivenUp { get; private set; }
     // 추가 생성(17일차): 이번 물리 스텝에 공중 자세 보조가 걸렸는지. 상세 기록과 디버그 표시가 지상 보정과 구분해 읽는다.
     public bool AirAssistActive { get; private set; }
+    // 추가 생성(17일차, 두 번째): 공중 피치 보조가 건 각가속도(rad/s², + = 앞을 드는 쪽). 지상에서는 0.
+    public float AppliedPitchAcceleration { get; private set; }
 
     private void Awake()
     {
@@ -102,6 +111,7 @@ public class TractionBikeBalance : MonoBehaviour
         // 공중이면 코너 린 대신 수평을 목표로 하는 약한 보조로 넘긴다. 목표 린도 0으로 바꿔 둬야 상세 기록·디버그 표시가
         // 실제로 쓰는 목표를 보여 준다(공중에서도 자동 주행은 조향을 꺾고 있어서, 그대로 두면 엉뚱한 목표가 찍힌다).
         AirAssistActive = false;
+        AppliedPitchAcceleration = 0f; // 추가 생성(17일차, 두 번째): 공중이 아닐 때는 0으로 남긴다.
         if (HasGivenUp)
         {
             AppliedAcceleration = 0f;
@@ -135,9 +145,10 @@ public class TractionBikeBalance : MonoBehaviour
 
     // 추가 생성(17일차): 공중 자세 보조. 두 바퀴가 다 떠 있는 동안 롤만 수평(린 0)으로 되돌리고, 이륙 때 들고 온 롤 속도를 죽인다.
     // 지상 보정과 같은 2차 응답 꼴(각가속도 = ω²·오차 − 2ζω·롤 속도)이라 두 숫자의 뜻도 같다 — 다만 목표가 코너 린이 아니라
-    // 수평이고, 더 느리고 약하다(필드 주석). 피치·요는 건드리지 않는다. 피치는 앞바퀴 착지 스핀을 캐스터 보정(TractionSurfaceGrip)이
-    // 이미 막고 있고, 요까지 잡으면 공중에서 방향을 손으로 돌려 놓는 것처럼 보인다.
+    // 수평이고, 더 느리고 약하다(필드 주석). 요는 건드리지 않는다 — 요까지 잡으면 공중에서 방향을 손으로 돌려 놓는 것처럼 보인다.
     // ForceMode.Acceleration을 쓰는 이유는 지상 보정과 같다 — 관성 텐서(박스 콜라이더에서 자동 계산)와 무관하게 숫자가 그대로 먹는다.
+    // 수정(17일차, 두 번째): 피치도 같은 꼴로 잡는다. 처음에는 "앞바퀴 착지 스핀은 캐스터 보정이 막는다"며 피치를 뺐는데,
+    // 막는 것은 요 스핀이지 −80°로 고꾸라지는 것이 아니었다(maxAirPitchTarget 주석).
     private void ApplyAirAttitude(float rollRate)
     {
         float errorRad = -LeanAngle * Mathf.Deg2Rad;
@@ -148,6 +159,23 @@ public class TractionBikeBalance : MonoBehaviour
         AppliedAcceleration = accel;
         AirAssistActive = true;
         body.AddTorque(transform.forward * accel, ForceMode.Acceleration);
+
+        // 추가 생성(17일차, 두 번째): 피치. 부호를 "+ = 앞이 들림"으로 맞춘다. 유니티는 오른쪽 축(transform.right)을 양의 방향으로
+        // 돌리면 앞이 내려가서(Euler x = +90이면 아래를 본다), 피치 속도와 토크 방향 둘 다 오른쪽 축의 반대로 잡는다.
+        Vector3 velocity = body.linearVelocity;
+        float horizontalSpeed = new Vector2(velocity.x, velocity.z).magnitude;
+        float pathAngle = Mathf.Atan2(velocity.y, Mathf.Max(0.1f, horizontalSpeed)) * Mathf.Rad2Deg;
+        float targetPitch = Mathf.Clamp(pathAngle, -maxAirPitchTarget, maxAirPitchTarget);
+        // 거의 서 있거나 뒤로 날아가면(벽에 튕긴 직후 등) 속도의 기울기가 앞뒤 자세와 상관이 없으므로 수평을 목표로 한다.
+        if (Vector3.Dot(velocity, transform.forward) < 2f) targetPitch = 0f;
+        float pitch = Mathf.Asin(Mathf.Clamp(transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+        float pitchRate = -Vector3.Dot(body.angularVelocity, transform.right);
+
+        float pitchAccel = airResponseFrequency * airResponseFrequency * (targetPitch - pitch) * Mathf.Deg2Rad
+                           - 2f * airDampingRatio * airResponseFrequency * pitchRate;
+        pitchAccel = Mathf.Clamp(pitchAccel, -maxAirAngularAcceleration, maxAirAngularAcceleration);
+        AppliedPitchAcceleration = pitchAccel;
+        body.AddTorque(-transform.right * pitchAccel, ForceMode.Acceleration);
     }
 
     // Signed roll of the bike about its own forward axis, measured against world up.

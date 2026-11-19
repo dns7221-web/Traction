@@ -42,6 +42,14 @@ public class TractionRaceDirector : MonoBehaviour
     [Tooltip("스타트 라인으로 복귀하는 키. 랩 카운터와 현재 랩 타임은 초기화되지만 베스트 랩은 남는다.")]
     [SerializeField] private Key restartKey = Key.F5;
 
+    // 추가 생성(17일차): 점프 연습. 누를 때마다 지금 위치에서 다음 점프 피처(테이블탑·크레스트) 앞 도움닫기 자리에 세운다.
+    // 테이블탑 넘어짐을 자동 주행 없이 확인하려면 점프대에 같은 조건으로 여러 번 들어가 봐야 하는데, 한 바퀴를 돌아오면
+    // 매번 1분이 걸리고 진입 조건(앞 코너 탈출 자세)도 달라진다. 정지 상태에서 출발하므로 W를 누르고 있으면 매번 같은 속도로 들어간다.
+    [Tooltip("점프 연습 키. 다음 점프 피처 앞 도움닫기 자리에 세운다.")]
+    [SerializeField] private Key jumpPracticeKey = Key.F6;
+    [Tooltip("점프 피처 시작 몇 m 앞에 세울지. 바로 앞 피처와 5 m보다 가까워지면 그 끝 5 m 뒤로 줄인다(요철 위에 세우지 않게).")]
+    [SerializeField] private float jumpPracticeRunUp = 150f;
+
     // 추가 생성: 게임 시작 시 동작.
     [Header("시작")]
     [Tooltip("Play를 누르면 바이크를 스타트 라인에 세운다. 트랙을 바꿔도 바이크를 손으로 옮길 필요가 없다.")]
@@ -201,6 +209,44 @@ public class TractionRaceDirector : MonoBehaviour
         if (kb[respawnKey].wasPressedThisFrame) Respawn();
         if (kb[restartKey].wasPressedThisFrame) RestartFromStart();
         if (kb[hudToggleKey].wasPressedThisFrame) showHud = !showHud;
+        if (kb[jumpPracticeKey].wasPressedThisFrame) PlaceBeforeNextJump(); // 추가 생성(17일차)
+    }
+
+    // 추가 생성(17일차): 점프 연습(jumpPracticeKey). 지금 거리보다 앞에 있는 첫 점프 피처를 고르고(없으면 한 바퀴 감아서 첫 것),
+    // 그 앞 도움닫기 자리에 세운다. 도움닫기 거리는 바로 앞 피처 끝과 겹치지 않게 줄인다 — 능선 코스의 첫 테이블탑은 앞 150 m 안에
+    // 요철이 끝나므로, 요철 위에 세우면 출발 자세가 매번 달라진다. 같은 피처 안에 들어 있는 피처(능선 Hill 안의 Crest)는 앞 피처로 치지 않는다.
+    private void PlaceBeforeNextJump()
+    {
+        if (track == null || centerline == null || centerline.Count < 2) return;
+
+        float here = DistanceAlongTrack;
+        bool found = false;
+        TractionTrackFeature next = default;
+        float bestAhead = float.PositiveInfinity;
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            if (f.kind != TractionFeatureKind.Tabletop && f.kind != TractionFeatureKind.Crest) continue;
+            // 지금 위치에서 그 피처 시작까지 앞쪽 거리(한 바퀴 감기). 1 m 이내는 방금 세운 자리로 보고 건너뛴다 — 연달아 누르면 다음 점프로 넘어간다.
+            float ahead = Mathf.Repeat(f.startDistance - jumpPracticeRunUp - here, totalLength);
+            if (ahead < 1f) ahead += totalLength;
+            if (ahead < bestAhead)
+            {
+                bestAhead = ahead;
+                next = f;
+                found = true;
+            }
+        }
+        if (!found) return;
+
+        float runUp = jumpPracticeRunUp;
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            if (f.EndDistance > next.startDistance || f.startDistance >= next.startDistance) continue;
+            runUp = Mathf.Min(runUp, next.startDistance - f.EndDistance - 5f);
+        }
+        runUp = Mathf.Max(20f, runUp);
+        PlaceAtDistance(next.startDistance - runUp);
+        Debug.Log($"[RaceDirector] 점프 연습: {next.kind} {next.startDistance:0} m 앞 {runUp:0} m에 세움");
     }
 
     // 추가 생성: 임의 지점(바퀴 접지점 등)에서 중심선까지의 수평 거리. TractionSurfaceGrip이

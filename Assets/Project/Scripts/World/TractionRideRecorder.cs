@@ -105,7 +105,9 @@ public class TractionRideRecorder : MonoBehaviour
         yield return new WaitForSeconds(1.5f);
 
         // 직접 주행에는 정해 둔 기록 구간이 없다 — 어디서 벽에 붙을지 모르므로 접촉·벽 근처·사고만 남긴다.
-        trace = new TractionRideTrace(track, bike, null, preTriggerSeconds);
+        // 수정(17일차): 점프 피처(테이블탑·크레스트) 앞 60 m ~ 뒤 40 m는 매번 남긴다(완주 테스트와 같은 구간). 테이블탑 넘어짐을
+        // 자동 주행 없이 직접 타서 확인하려는 것이다 — 자동 주행은 램프 위에서도 속도 계획대로 브레이크를 잡는다.
+        trace = new TractionRideTrace(track, bike, TractionRideTrace.JumpRanges(track, 60f, 40f).ToArray(), preTriggerSeconds);
         runStamp = System.DateTime.Now.ToString("yyyyMMdd_HHmmss");
         Debug.Log($"[RideRecorder] 기록 시작 — 평소처럼 타다가 Play를 끄면 Logs/RideTrace_{runStamp}.csv로 저장한다.");
 

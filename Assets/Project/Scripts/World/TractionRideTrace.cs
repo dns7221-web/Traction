@@ -185,6 +185,19 @@ public class TractionRideTrace
         }
     }
 
+    // 추가 생성(17일차): 트랙의 점프 피처(Tabletop·Crest) 앞뒤 구간. 완주 테스트와 직접 주행 기록기가 같이 쓴다 —
+    // 둘 다 같은 구간을 매 랩 남겨야 자동 주행과 직접 주행의 점프를 나란히 비교할 수 있다. 거리 0 아래로는 자른다.
+    public static List<Vector2> JumpRanges(TractionTrackPath track, float before, float after)
+    {
+        List<Vector2> ranges = new List<Vector2>();
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            if (f.kind != TractionFeatureKind.Tabletop && f.kind != TractionFeatureKind.Crest) continue;
+            ranges.Add(new Vector2(Mathf.Max(0f, f.startDistance - before), f.EndDistance + after));
+        }
+        return ranges;
+    }
+
     // 추가 생성(17일차): 차체 피치(도). + = 앞이 들림. 진행 방향 벡터가 수평면에서 얼마나 위를 보는지다.
     // 완주 테스트의 점프 요약도 같은 함수를 써서, 요약 줄과 CSV의 숫자가 같은 정의를 갖게 한다.
     public static float PitchOf(Transform bikeTransform)
