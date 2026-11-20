@@ -316,6 +316,15 @@ public class TractionSkirtDriver : MonoBehaviour
         float omega = 2f * Mathf.PI * swayHz;
         float stiffness = omega * omega;
         float damping = 2f * swayDamping * omega;
+
+        // 추가 생성(18일차, 사용자 주행 뒤): 몸 기준 "아래"에서 벗어난 중력 = 중력 + g·(몸 위쪽). 제자리 자세는 몸이 서 있을 때
+        // 중력이 몸 아래로 당기는 모양이라 그 몫은 이미 들어 있고, 몸이 기울었을 때 생기는 차이만 더한다. 이게 없으면 코너에서
+        // 바깥쪽 관성(제자리가 안쪽으로 가속하는 것)만 남아, 린 40° 코너에서 횡가속도 약 8 m/s²가 전부 자락을 바깥으로 던졌다
+        // (뒷자락이 날개처럼 펼쳐짐). 실제로는 기울어 도는 바이크에서 원심력과 중력의 합이 몸 아래를 향해 둘이 지워진다 —
+        // 바이크가 기우는 이유와 같다. 선 채로 기울면(넘어지는 중, 세워 둔 바이크) 자락이 땅 쪽으로 처지는 것도 이 항이 한다.
+        Vector3 gravity = Physics.gravity;
+        Vector3 bodyUpWorld = hips.TransformDirection(bodyUp).normalized;
+        Vector3 gravityOffBody = gravity + gravity.magnitude * bodyUpWorld;
         // 프레임이 크게 끊기면(0.1초 넘게, 메뉴를 여는 순간 등) 적분이 불안정해지므로 순간이동처럼 지운다.
         bool reset = !swayReady || dt > 0.1f;
 
@@ -352,7 +361,8 @@ public class TractionSkirtDriver : MonoBehaviour
                             + side * (swayWaveAt100 * waveAmount * Mathf.Sin(swayWavePhase + panelPhase))) * (speedFactor * freedom);
 
             // 반암시적 오일러(속도 먼저, 위치 나중). 감쇠는 "제자리가 움직이는 속도"에 대한 상대 속도에만 건다.
-            Vector3 acceleration = stiffness * (posed - swayTip[i]) - damping * (swayVelocity[i] - posedVelocity) + wind;
+            // 수정(18일차): 몸 기준에서 벗어난 중력(gravityOffBody)을 더한다(위 주석).
+            Vector3 acceleration = stiffness * (posed - swayTip[i]) - damping * (swayVelocity[i] - posedVelocity) + wind + gravityOffBody;
             Vector3 predicted = swayTip[i] + (swayVelocity[i] + acceleration * dt) * dt;
 
             // 길이는 본 길이 그대로, 방향은 제자리에서 최대 각도 안으로 묶는다.
