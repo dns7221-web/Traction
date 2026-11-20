@@ -30,6 +30,10 @@ using UnityEngine;
 // 수정(14일차): 상세 기록(행 만들기·직전 몇 초 큐·바퀴 칸)과 그것이 쓰는 트랙 좌표를 TractionRideTrace로 옮겼다.
 // 직접 주행 기록기(TractionRideRecorder)도 같은 기록을 남겨야 해서다. 차체가 울타리에 실제로 닿은 것(TractionBarrierContact)도
 // 같은 기록에 칸으로 들어간다.
+//
+// 수정(17일차): 운전을 사람이 타는 것에 가깝게 고쳤다. 자동 주행이 직선에서 흔들리고 램프 위에서 브레이크를 잡아 점프 테스트의
+// 조건을 흐렸다(LapTrace_20261119_230444.csv). 조향은 pure pursuit 대신 곡률 피드포워드 + 중심선 횡오차 PD(Drive 주석),
+// 공중에서는 핸들을 곧게 둔다. 제동은 점프 피처 구간과 공중에서 잡지 않고, 거기서 줄여야 할 속도는 계획이 램프 앞에서 줄인다.
 public class TractionLapTest : MonoBehaviour
 {
     private const string SessionKey = "Traction.LapTest.Pending";
@@ -50,8 +54,27 @@ public class TractionLapTest : MonoBehaviour
     [SerializeField, Range(0.5f, 1f)] private float cornerMargin = 0.9f;
     [Tooltip("속도 계획에 쓰는 감속도(m/s²). 실제 제동력보다 낮게 잡아야 코너 진입이 늦지 않는다.")]
     [SerializeField] private float planDeceleration = 4f;
-    [SerializeField] private float lookAhead = 15f;
-    [SerializeField] private float steerGain = 0.05f;
+    // 추가 생성(17일차): 점프 구간 제동 금지. 1~3랩은 첫 테이블탑 램프 위(1036~1046 m)에서 브레이크 0.18~0.28을 잡았다 — 내리막으로
+    // topSpeed를 0.5 m/s 넘긴 것을 다듬는 제동이었다. 사람은 램프에 오르면서 브레이크를 잡지 않는다.
+    [Tooltip("점프 피처(Tabletop·Crest) 시작 이만큼(m) 앞부터 피처 끝(착지)까지는 브레이크를 잡지 않는다. " +
+             "그 안에서 줄여야 할 속도는 속도 계획이 이 앞에서 미리 줄인다.")]
+    [SerializeField] private float jumpNoBrakeBefore = 10f;
+    [Tooltip("점프 앞에서 미리 줄이더라도 테이블을 넘기는 최소 속도 × 이 배수 아래로는 줄이지 않는다(테이블 위에 떨어지는 것을 막는다).")]
+    [SerializeField] private float tabletopSpeedMargin = 1.1f;
+
+    // 수정(17일차): pure pursuit(lookAhead 15 m, steerGain 0.05)를 곡률 피드포워드 + 횡오차 PD로 바꿨다. 옛 방식은 30 m/s에서
+    // 감쇠비가 약 0.34라 코너를 빠져나온 뒤 직선 내내 4초 주기로 흔들렸다(첫 테이블탑 앞 직선에서 린 −22°→+16°, 중심선 +1.8→−1.4 m).
+    // 조향 입력 s는 바이크에서 "횡가속도 ≈ s·g·tan(최대 린)"으로 작동하므로(TractionBikeController.SteerLimitAtCurrentSpeed),
+    // 원하는 횡가속도를 그 값으로 나눠 조향을 만든다. 그래서 속도가 달라도 복귀하는 모양이 같다.
+    [Header("조향")]
+    [Tooltip("중심선으로 돌아오는 빠르기(rad/s). 횡오차에 대한 2차 응답의 고유 진동수다.")]
+    [SerializeField] private float steerFrequency = 1f;
+    [Tooltip("중심선 복귀의 감쇠비. 1 이상이면 반대쪽으로 넘어가지 않는다. 린이 목표 린을 늦게 따라가므로 1보다 조금 크게 둔다.")]
+    [SerializeField] private float steerDamping = 1.1f;
+    [Tooltip("코너 곡률을 이만큼(초) 앞에서 읽어 미리 눕기 시작한다. 린이 목표를 따라가는 지연(약 0.35초)과 조향 스무딩(약 0.12초)을 합친 값.")]
+    [SerializeField] private float curvaturePreview = 0.5f;
+    [Tooltip("중심선 복귀(피드백)에 쓰는 조향의 최대치. 착지 직후처럼 크게 틀어졌을 때 한 번에 풀 조향으로 꺾지 않게 한다.")]
+    [SerializeField, Range(0.1f, 1f)] private float maxCorrectionSteer = 0.5f;
 
     [Header("판정")]
     [Tooltip("속도가 1 m/s 아래로 이만큼(초) 머물면 멈춘 것으로 본다.")]
@@ -106,6 +129,14 @@ public class TractionLapTest : MonoBehaviour
     private float[] planNormal;
     private float[] planDrift;
     private float total;
+
+    // 추가 생성(17일차): 중심선 점 목록(상세 기록과 같은 것), 샘플별 부호 있는 곡률(1/m, + = 오른쪽으로 도는 코너),
+    // 브레이크를 잡지 않는 점프 구간 표시와 그 구간에서 지켜야 할 최소 속도(테이블탑을 넘기는 속도).
+    private List<Vector3> centerline;
+    private float[] curvature;
+    private int chordSamples;
+    private bool[] noBrake;
+    private float[] jumpFloor;
 
     // 울타리 위치(중심선에서 m). TractionTrackBarrier가 RunoffEdge + 0.5 m에 세운다.
     private float barrierLine;
@@ -218,6 +249,9 @@ public class TractionLapTest : MonoBehaviour
             bool wallDrift = false;
             float slowTime = 0f;
             bool timedOut = false;
+            // 추가 생성(17일차): 직선 최대 린과 마지막으로 떠 있던(또는 리스폰한) 시각. 자동 주행이 직선에서 흔들리는지를 요약 줄로 본다.
+            float maxStraightLean = 0f;
+            float lastUnsettled = Time.time;
 
             while (progress < lap * total)
             {
@@ -242,6 +276,14 @@ public class TractionLapTest : MonoBehaviour
                 maxOffset = Mathf.Max(maxOffset, offset);
                 topKmh = Mathf.Max(topKmh, speed * 3.6f);
                 if (balance != null) maxLean = Mathf.Max(maxLean, Mathf.Abs(balance.LeanAngle));
+                // 추가 생성(17일차): 직선 최대 린. 지금 위치와 30 m 뒤가 둘 다 직선(반경 400 m 이상)이고, 점프 구간이 아니고,
+                // 뜨거나 리스폰한 지 1.5초가 지났을 때만 센다 — 코너 탈출 직후 린이 풀리는 구간과 착지 흔들림은 뺀다.
+                if (!bike.IsGrounded) lastUnsettled = Time.time;
+                if (balance != null && Time.time - lastUnsettled > 1.5f && !noBrake[IndexAt(d)]
+                    && radius[IndexAt(d)] >= 400f && radius[IndexAt(d - 30f)] >= 400f)
+                {
+                    maxStraightLean = Mathf.Max(maxStraightLean, Mathf.Abs(balance.LeanAngle));
+                }
 
                 // 추가 생성: 이번 스텝에 생긴 일(상세 기록의 event 칸). 없으면 null.
                 string traceEvent = null;
@@ -318,6 +360,7 @@ public class TractionLapTest : MonoBehaviour
                     slowTime = 0f;
                     nearWall = false;
                     wasAirborne = false; // 추가 생성(17일차): 리스폰 전 공중 상태가 다음 점프 판정에 남지 않게 한다.
+                    lastUnsettled = Time.time; // 추가 생성(17일차): 리스폰 직후 자세를 잡는 동안은 직선 린에 넣지 않는다.
                 }
 
                 if (Time.time - lapStart > lapTimeout)
@@ -335,7 +378,7 @@ public class TractionLapTest : MonoBehaviour
             string mode = driftLap ? "드리프트" : "보통";
             string verdict = timedOut ? "실패(시간 초과)" : incidents == 0 ? "완주" : $"완주(사고 {incidents}건, 리스폰)";
             Line($"{lap}랩({mode}): {verdict} {Mathf.FloorToInt(lapTime / 60f)}분 {lapTime % 60f:00.0}초, 최고 {topKmh:0} km/h, " +
-                 $"최대 린 {maxLean:0.0}°, 중심선에서 최대 {maxOffset:0.0} m(울타리 {barrierLine:0.0} m), " +
+                 $"최대 린 {maxLean:0.0}°(직선 {maxStraightLean:0.0}°), 중심선에서 최대 {maxOffset:0.0} m(울타리 {barrierLine:0.0} m), " + // 수정(17일차)
                  $"벽 접근 {wallTouches}회, 벽 근처 체공 {wallAirTime:0.00}초, 전체 체공 {airTime:0.0}초");
             if (timedOut) break;
             lapsDone++;
@@ -487,16 +530,22 @@ public class TractionLapTest : MonoBehaviour
         return wheel != null && wheel.GetGroundHit(out WheelHit hit) ? hit.force : 0f;
     }
 
-    // 계획 속도를 따라가도록 스로틀·브레이크를 주고, 중심선 앞쪽 점을 향해 조향한다.
+    // 계획 속도를 따라가도록 스로틀·브레이크를 주고, 중심선을 따라가도록 조향한다.
     private void Drive(float distance, float speed, bool driftLap)
     {
         float[] plan = driftLap ? planDrift : planNormal;
         // 0.5초 뒤 도달할 지점의 계획 속도를 목표로 삼는다 — 제동·가속이 실제로 걸리기까지의 지연만큼 미리 맞춘다.
         float target = plan[IndexAt(distance + Mathf.Max(0f, speed) * 0.5f)];
+        // 추가 생성(17일차): 떠 있거나 점프 구간(램프 앞 ~ 착지)이면 브레이크를 잡지 않는다. 공중 제동은 바퀴만 세우고 차체 피치를 흔든다.
+        bool airborne = !bike.IsGrounded;
+        bool brakeAllowed = !airborne && !noBrake[IndexAt(distance)];
         if (speed > target + 0.5f)
         {
             bike.AutopilotThrottle = 0f;
-            bike.AutopilotBrake = Mathf.Clamp01((speed - target) * 0.3f);
+            // 수정(17일차): 앞에 줄여야 할 코너가 없으면(계획이 최고 속도) 스로틀만 놓는다. 내리막으로 topSpeed를 조금 넘긴 것을
+            // 브레이크로 다듬으면 램프 위에서 제동이 걸렸다(파일 머리 주석).
+            bool slowingForCorner = target < topSpeed - 0.01f;
+            bike.AutopilotBrake = brakeAllowed && slowingForCorner ? Mathf.Clamp01((speed - target) * 0.3f) : 0f;
         }
         else
         {
@@ -504,14 +553,44 @@ public class TractionLapTest : MonoBehaviour
             bike.AutopilotThrottle = Mathf.Clamp01((target - speed) * 0.5f);
         }
 
-        Vector3 aim = director.PointAtDistance(distance + lookAhead) - body.position;
-        aim.y = 0f;
-        Vector3 forward = bike.transform.forward;
-        forward.y = 0f;
-        // 양수 = 목표가 오른쪽 = D(+1) 방향(프로브와 같은 부호).
-        bike.AutopilotSteer = Mathf.Clamp(Vector3.SignedAngle(forward, aim, Vector3.up) * steerGain, -1f, 1f);
+        // 수정(17일차): 공중에서는 핸들을 곧게 둔다. 옛 조향은 공중에서 틀어진 헤딩을 쫓아 조향을 1.0까지 채운 채 착지했다
+        // (6랩: 공중 헤딩 30°, 조향 1.0으로 착지해 린 −41°). 땅에서는 중심선을 따라간다(SteerToCenterline).
+        bike.AutopilotSteer = airborne ? 0f : SteerToCenterline(distance, speed);
 
         bike.AutopilotDrift = driftLap && speed > 5f && radius[IndexAt(distance)] < driftRadius;
+    }
+
+    // 추가 생성(17일차): 중심선을 따라가는 조향. 원하는 횡가속도(오른쪽 +, m/s²)를 두 부분으로 만든다.
+    // (1) 피드포워드: 앞으로 curvaturePreview초 뒤 지점의 곡률 κ로 v²κ — 코너가 요구하는 만큼 미리 눕는다.
+    // (2) 피드백: 중심선에서 벗어난 거리 e와 벗어나는 속도 ė(둘 다 왼쪽 +)로 ω²·e + 2ζω·ė — 질량-스프링-댐퍼처럼 돌아온다.
+    // ė는 차체가 향한 방향이 아니라 실제 속도에서 읽는다. 린이 있는 채로 램프에서 피치가 들리면 차체 방향의 수평 성분이
+    // 몇 도 돌아가 보여서(옛 기록의 램프 위 헤딩 0→5°), 그것을 헤딩 오차로 읽으면 조향이 튄다.
+    private float SteerToCenterline(float distance, float speed)
+    {
+        int n = centerline.Count;
+        int i = IndexAt(distance);
+        // 진행 방향은 앞뒤 8 m 현으로 잡는다. 이웃 샘플 두 개로 잡으면 샘플 간격의 잔떨림이 그대로 조향에 들어간다.
+        Vector3 tangent = centerline[(i + chordSamples) % n] - centerline[(i - chordSamples + n) % n];
+        tangent.y = 0f;
+        if (tangent.sqrMagnitude < 0.0001f) return 0f;
+        tangent.Normalize();
+        // 왼손 좌표계에서 Cross(진행 방향, 위) = 왼쪽(TractionRideTrace.SideOf와 같다).
+        Vector3 left = Vector3.Cross(tangent, Vector3.up);
+        Vector3 toBike = body.position - centerline[i];
+        toBike.y = 0f;
+        Vector3 velocity = body.linearVelocity;
+        velocity.y = 0f;
+        float offset = Vector3.Dot(toBike, left);
+        float offsetRate = Vector3.Dot(velocity, left);
+
+        float v = Mathf.Max(0f, speed);
+        float feedForward = v * v * curvature[IndexAt(distance + v * curvaturePreview)];
+        float correction = steerFrequency * steerFrequency * offset + 2f * steerDamping * steerFrequency * offsetRate;
+
+        // 조향 1.0이 내는 횡가속도. 드리프트를 누르는 동안은 린 한계가 올라가 같은 조향으로 더 돈다(MaxCorneringLean이 반영한다).
+        float perSteer = Physics.gravity.magnitude * Mathf.Tan(bike.MaxCorneringLean * Mathf.Deg2Rad);
+        float correctionSteer = Mathf.Clamp(correction / perSteer, -maxCorrectionSteer, maxCorrectionSteer);
+        return Mathf.Clamp(feedForward / perSteer + correctionSteer, -1f, 1f);
     }
 
     // 사고 뒤 처리: 넘어졌으면 1초 기다렸다가(실제로 쓰러지는 걸 로그 시점에 남기려고) 마지막 정상 지점 뒤로 리스폰한다.
@@ -557,22 +636,82 @@ public class TractionLapTest : MonoBehaviour
         cumulative = trace.Cumulative;
         radius = trace.Radius;
         total = trace.Total;
+        centerline = line; // 추가 생성(17일차)
 
-        planNormal = SpeedPlan(line, bike.MaxCorneringLean);
-        planDrift = SpeedPlan(line, bike.DriftLeanLimit);
+        BuildCurvature(); // 추가 생성(17일차)
+        BuildJumpZones(); // 추가 생성(17일차)
+
+        // 수정(17일차): 드리프트 린은 드리프트를 실제로 누르는 코너에만 쓴다(SpeedPlan 주석).
+        planNormal = SpeedPlan(line, bike.MaxCorneringLean, bike.MaxCorneringLean);
+        planDrift = SpeedPlan(line, bike.MaxCorneringLean, bike.DriftLeanLimit);
+    }
+
+    // 추가 생성(17일차): 샘플별 부호 있는 곡률(1/m, + = 오른쪽으로 도는 코너). 반경(trace.Radius)은 부호가 없어서 조향의
+    // 피드포워드에 못 쓴다. 반경·코너 방향과 같은 8 m 현으로 앞뒤 방향의 각도 차를 재고, 두 현 길이의 평균으로 나눈다.
+    private void BuildCurvature()
+    {
+        int n = centerline.Count;
+        curvature = new float[n];
+        chordSamples = Mathf.Max(1, Mathf.RoundToInt(8f / Mathf.Max(0.01f, total / n)));
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 a = centerline[i] - centerline[(i - chordSamples + n) % n];
+            Vector3 b = centerline[(i + chordSamples) % n] - centerline[i];
+            a.y = 0f;
+            b.y = 0f;
+            float arc = 0.5f * (a.magnitude + b.magnitude);
+            // Vector3.SignedAngle은 위에서 봐서 시계 방향(오른쪽으로 도는 것)이 양수다.
+            curvature[i] = arc > 0.01f ? Vector3.SignedAngle(a, b, Vector3.up) * Mathf.Deg2Rad / arc : 0f;
+        }
+    }
+
+    // 추가 생성(17일차): 브레이크를 잡지 않는 점프 구간(Tabletop·Crest 시작 jumpNoBrakeBefore m 앞 ~ 피처 끝)과 그 구간에서
+    // 지킬 최소 속도. 테이블탑은 램프 발치에서 √(넘김 속도² + 2·g·높이) × 여유가 있어야 테이블을 넘긴다 — 꼭대기에서의
+    // 넘김 속도(TractionTrackProfile.TabletopClearSpeed)에 오르며 잃는 만큼을 더한 것이다. 크레스트는 넘을 거리가 없어 0이다.
+    // 지금 두 코스 모두 점프 피처가 결승선에서 100 m 넘게 떨어져 있어서 구간이 결승선을 넘어 감기는 경우는 다루지 않는다.
+    private void BuildJumpZones()
+    {
+        int n = centerline.Count;
+        noBrake = new bool[n];
+        jumpFloor = new float[n];
+        foreach (TractionTrackFeature f in track.Features)
+        {
+            if (f.kind != TractionFeatureKind.Tabletop && f.kind != TractionFeatureKind.Crest) continue;
+            float start = f.startDistance - jumpNoBrakeBefore;
+            float floor = 0f;
+            if (f.kind == TractionFeatureKind.Tabletop)
+            {
+                float clear = TractionTrackProfile.TabletopClearSpeed(f);
+                floor = tabletopSpeedMargin * Mathf.Sqrt(clear * clear + 2f * TractionTrackProfile.Gravity * f.height);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                if (cumulative[i] < start || cumulative[i] > f.EndDistance) continue;
+                noBrake[i] = true;
+                jumpFloor[i] = Mathf.Max(jumpFloor[i], floor);
+            }
+        }
     }
 
     // 코너 속도 한계 v = 여유 × √(g·r·tan 린)을 깔고, 뒤에서 앞으로 거꾸로 훑으며 v[i] ≤ √(v[i+1]² + 2·a·ds)로 잘라
     // 제동 구간을 만든다. 폐루프라 결승선 너머의 코너가 출발 직후에 영향을 주도록 두 번 돈다.
-    private float[] SpeedPlan(List<Vector3> line, float leanDegrees)
+    // 수정(17일차): 두 가지를 고쳤다.
+    // (1) 점프 구간 안에서는 감속하지 않으므로 v[i] ≤ max(v[i+1], 그 구간 최소 속도)로 출구 속도를 그대로 넘겨받는다. 그러면 착지 뒤
+    //     코너 때문에 줄여야 할 속도는 램프 앞에서 줄이게 된다. 다만 테이블을 못 넘길 만큼은 줄이지 않는다 — 그 차이는 착지 뒤에 세게 잡는다.
+    // (2) 드리프트 린(driftLean)은 드리프트를 누르는 코너(driftRadius 미만)에만 쓰고, 나머지는 보통 린(lean)으로 잡는다. 예전에는
+    //     드리프트 랩의 모든 코너를 드리프트 린으로 계획했는데, Drive는 driftRadius 이상 코너에서 드리프트를 누르지 않는다.
+    //     지금 값(150 m)에서는 그 코너들이 어차피 topSpeed에 걸려 결과가 같지만, driftRadius를 줄이면 린 한계를 넘는 계획이 된다.
+    private float[] SpeedPlan(List<Vector3> line, float leanDegrees, float driftLeanDegrees)
     {
         int n = line.Count;
         float g = Physics.gravity.magnitude;
         float tanLean = Mathf.Tan(leanDegrees * Mathf.Deg2Rad);
+        float tanDrift = Mathf.Tan(driftLeanDegrees * Mathf.Deg2Rad);
         float[] v = new float[n];
         for (int i = 0; i < n; i++)
         {
-            float corner = float.IsInfinity(radius[i]) ? topSpeed : cornerMargin * Mathf.Sqrt(g * radius[i] * tanLean);
+            float tan = radius[i] < driftRadius ? tanDrift : tanLean; // 수정(17일차)
+            float corner = float.IsInfinity(radius[i]) ? topSpeed : cornerMargin * Mathf.Sqrt(g * radius[i] * tan);
             v[i] = Mathf.Min(topSpeed, corner);
         }
         for (int pass = 0; pass < 2; pass++)
@@ -581,7 +720,9 @@ public class TractionLapTest : MonoBehaviour
             {
                 int j = (i + 1) % n;
                 float ds = Vector3.Distance(line[i], line[j]);
-                v[i] = Mathf.Min(v[i], Mathf.Sqrt(v[j] * v[j] + 2f * planDeceleration * ds));
+                // 수정(17일차): 점프 구간은 감속 없이 출구 속도를 넘겨받는다(위 주석 (1)).
+                float reachable = noBrake[i] ? Mathf.Max(v[j], jumpFloor[i]) : Mathf.Sqrt(v[j] * v[j] + 2f * planDeceleration * ds);
+                v[i] = Mathf.Min(v[i], reachable);
             }
         }
         return v;
