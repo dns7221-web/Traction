@@ -66,6 +66,10 @@ public class TractionLapTest : MonoBehaviour
     // 감쇠비가 약 0.34라 코너를 빠져나온 뒤 직선 내내 4초 주기로 흔들렸다(첫 테이블탑 앞 직선에서 린 −22°→+16°, 중심선 +1.8→−1.4 m).
     // 조향 입력 s는 바이크에서 "횡가속도 ≈ s·g·tan(최대 린)"으로 작동하므로(TractionBikeController.SteerLimitAtCurrentSpeed),
     // 원하는 횡가속도를 그 값으로 나눠 조향을 만든다. 그래서 속도가 달라도 복귀하는 모양이 같다.
+    // 추가 생성(18일차): 직선(앞뒤가 모두 반경 400 m 이상)에서 린이 이 값(°)을 넘으면 그 스텝과 직전 몇 초를 상세 기록에 남긴다.
+    [Tooltip("직선에서 린이 이 값(°)을 넘으면 상세 기록에 '직선 큰 린'으로 남긴다.")]
+    [SerializeField] private float straightLeanTrace = 8f;
+
     [Header("조향")]
     [Tooltip("중심선으로 돌아오는 빠르기(rad/s). 횡오차에 대한 2차 응답의 고유 진동수다.")]
     [SerializeField] private float steerFrequency = 1f;
@@ -287,11 +291,13 @@ public class TractionLapTest : MonoBehaviour
                 // 코너를 읽고 미리 눕기 시작해서, 코너 진입 직전의 린(15~20°, LapTrace_20261120_220203)이 직선 린으로 잡혔다.
                 if (!bike.IsGrounded) lastUnsettled = Time.time;
                 float straightAhead = Mathf.Max(0f, speed) * curvaturePreview + 15f;
+                bool straightLeanHot = false; // 추가 생성(18일차): 직선에서 린이 straightLeanTrace°를 넘은 스텝 — 상세 기록에 남긴다(아래 traceEvent).
                 if (balance != null && Time.time - lastUnsettled > 1.5f && !noBrake[IndexAt(d)]
                     && radius[IndexAt(d)] >= 400f && radius[IndexAt(d - 30f)] >= 400f
                     && radius[IndexAt(d + straightAhead)] >= 400f)
                 {
                     float lean = Mathf.Abs(balance.LeanAngle);
+                    straightLeanHot = lean > straightLeanTrace; // 추가 생성(18일차)
                     if (lean > maxStraightLean)
                     {
                         maxStraightLean = lean;
@@ -329,6 +335,10 @@ public class TractionLapTest : MonoBehaviour
                     traceEvent = "벽 접근 끝"; // 추가 생성
                 }
                 nearWall = wallNow;
+                // 추가 생성(18일차): 직선에서 크게 누운 스텝도 상세 기록에 남긴다. 이벤트가 붙으면 직전 preTriggerSeconds초가 같이 남아서
+                // 코너를 어떻게 빠져나왔는지(중심선에서 얼마나 벗어났는지, 조향이 무엇이었는지)까지 볼 수 있다. 코스마다 거리를 traceRanges에
+                // 적어 넣지 않아도 된다.
+                if (straightLeanHot && traceEvent == null) traceEvent = "직선 큰 린";
                 if (!bike.IsGrounded)
                 {
                     airTime += Time.fixedDeltaTime;
