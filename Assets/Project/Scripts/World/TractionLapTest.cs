@@ -251,6 +251,7 @@ public class TractionLapTest : MonoBehaviour
             bool timedOut = false;
             // 추가 생성(17일차): 직선 최대 린과 마지막으로 떠 있던(또는 리스폰한) 시각. 자동 주행이 직선에서 흔들리는지를 요약 줄로 본다.
             float maxStraightLean = 0f;
+            float maxStraightLeanAt = 0f; // 추가 생성(18일차): 직선 최대 린이 나온 중심선 거리(m). 어디서 흔들리는지 요약 줄에서 바로 찾는다.
             float lastUnsettled = Time.time;
 
             while (progress < lap * total)
@@ -278,11 +279,20 @@ public class TractionLapTest : MonoBehaviour
                 if (balance != null) maxLean = Mathf.Max(maxLean, Mathf.Abs(balance.LeanAngle));
                 // 추가 생성(17일차): 직선 최대 린. 지금 위치와 30 m 뒤가 둘 다 직선(반경 400 m 이상)이고, 점프 구간이 아니고,
                 // 뜨거나 리스폰한 지 1.5초가 지났을 때만 센다 — 코너 탈출 직후 린이 풀리는 구간과 착지 흔들림은 뺀다.
+                // 수정(18일차): 앞쪽도 직선이어야 센다(곡률을 읽는 거리 + 현 반 길이 8 m + 여유 7 m). 조향이 curvaturePreview초 앞의
+                // 코너를 읽고 미리 눕기 시작해서, 코너 진입 직전의 린(15~20°, LapTrace_20261120_220203)이 직선 린으로 잡혔다.
                 if (!bike.IsGrounded) lastUnsettled = Time.time;
+                float straightAhead = Mathf.Max(0f, speed) * curvaturePreview + 15f;
                 if (balance != null && Time.time - lastUnsettled > 1.5f && !noBrake[IndexAt(d)]
-                    && radius[IndexAt(d)] >= 400f && radius[IndexAt(d - 30f)] >= 400f)
+                    && radius[IndexAt(d)] >= 400f && radius[IndexAt(d - 30f)] >= 400f
+                    && radius[IndexAt(d + straightAhead)] >= 400f)
                 {
-                    maxStraightLean = Mathf.Max(maxStraightLean, Mathf.Abs(balance.LeanAngle));
+                    float lean = Mathf.Abs(balance.LeanAngle);
+                    if (lean > maxStraightLean)
+                    {
+                        maxStraightLean = lean;
+                        maxStraightLeanAt = d;
+                    }
                 }
 
                 // 추가 생성: 이번 스텝에 생긴 일(상세 기록의 event 칸). 없으면 null.
@@ -378,7 +388,7 @@ public class TractionLapTest : MonoBehaviour
             string mode = driftLap ? "드리프트" : "보통";
             string verdict = timedOut ? "실패(시간 초과)" : incidents == 0 ? "완주" : $"완주(사고 {incidents}건, 리스폰)";
             Line($"{lap}랩({mode}): {verdict} {Mathf.FloorToInt(lapTime / 60f)}분 {lapTime % 60f:00.0}초, 최고 {topKmh:0} km/h, " +
-                 $"최대 린 {maxLean:0.0}°(직선 {maxStraightLean:0.0}°), 중심선에서 최대 {maxOffset:0.0} m(울타리 {barrierLine:0.0} m), " + // 수정(17일차)
+                 $"최대 린 {maxLean:0.0}°(직선 {maxStraightLean:0.0}° @ {maxStraightLeanAt:0} m), 중심선에서 최대 {maxOffset:0.0} m(울타리 {barrierLine:0.0} m), " + // 수정(17·18일차)
                  $"벽 접근 {wallTouches}회, 벽 근처 체공 {wallAirTime:0.00}초, 전체 체공 {airTime:0.0}초");
             if (timedOut) break;
             lapsDone++;
