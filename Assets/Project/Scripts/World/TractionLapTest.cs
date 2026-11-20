@@ -79,6 +79,9 @@ public class TractionLapTest : MonoBehaviour
     [SerializeField] private float curvaturePreview = 0.5f;
     [Tooltip("중심선 복귀(피드백)에 쓰는 조향의 최대치. 착지 직후처럼 크게 틀어졌을 때 한 번에 풀 조향으로 꺾지 않게 한다.")]
     [SerializeField, Range(0.1f, 1f)] private float maxCorrectionSteer = 0.5f;
+    // 추가 생성(18일차): 조향 → 린 지연 보상(SteerToCenterline 주석).
+    [Tooltip("조향을 바꾼 뒤 린이 따라오기까지의 지연(초). 이만큼 뒤의 중심선 오차를 지금 횡가속도로 예측해 PD에 넣는다. 0이면 보상하지 않는다.")]
+    [SerializeField, Range(0f, 1f)] private float steerLagCompensation = 0.4f;
 
     [Header("판정")]
     [Tooltip("속도가 1 m/s 아래로 이만큼(초) 머물면 멈춘 것으로 본다.")]
@@ -139,6 +142,10 @@ public class TractionLapTest : MonoBehaviour
     private List<Vector3> centerline;
     private float[] curvature;
     private int chordSamples;
+    // 추가 생성(18일차): 조향 지연 보상용 — 지난 물리 스텝의 수평 속도와, 중심선에 대한 횡가속도(왼쪽 +, 저역 필터).
+    private Vector3 prevVelocity;
+    private bool hasPrevVelocity;
+    private float relativeLateralAccel;
     private bool[] noBrake;
     private float[] jumpFloor;
 
@@ -586,6 +593,8 @@ public class TractionLapTest : MonoBehaviour
         // 수정(17일차): 공중에서는 핸들을 곧게 둔다. 옛 조향은 공중에서 틀어진 헤딩을 쫓아 조향을 1.0까지 채운 채 착지했다
         // (6랩: 공중 헤딩 30°, 조향 1.0으로 착지해 린 −41°). 땅에서는 중심선을 따라간다(SteerToCenterline).
         bike.AutopilotSteer = airborne ? 0f : SteerToCenterline(distance, speed);
+        // 추가 생성(18일차): 떠 있는 동안은 횡가속도를 재지 않는다. 착지 순간의 속도 변화가 횡가속도로 읽히지 않게 다시 시작한다.
+        if (airborne) hasPrevVelocity = false;
 
         bike.AutopilotDrift = driftLap && speed > 5f && radius[IndexAt(distance)] < driftRadius;
     }
@@ -615,7 +624,33 @@ public class TractionLapTest : MonoBehaviour
 
         float v = Mathf.Max(0f, speed);
         float feedForward = v * v * curvature[IndexAt(distance + v * curvaturePreview)];
-        float correction = steerFrequency * steerFrequency * offset + 2f * steerDamping * steerFrequency * offsetRate;
+
+        // 추가 생성(18일차): 중심선에 대한 횡가속도(왼쪽 +, m/s²) = 바이크 실제 가속도의 왼쪽 성분 + κ·v·(진행 방향 속도).
+        // 둘째 항은 중심선이 휘면서 "왼쪽" 방향 자체가 돌아가는 몫이다 — 코너를 완벽히 따라가면 두 항이 지워져 0이 된다.
+        // 물리 스텝마다 속도 차이로 재니 노면 충격이 그대로 들어와서 0.1초 저역 필터를 건다.
+        if (hasPrevVelocity)
+        {
+            float dt = Time.fixedDeltaTime;
+            float raw = Vector3.Dot((velocity - prevVelocity) / dt, left)
+                        + curvature[i] * v * Vector3.Dot(velocity, tangent);
+            relativeLateralAccel = Mathf.Lerp(relativeLateralAccel, raw, 1f - Mathf.Exp(-dt / 0.1f));
+        }
+        else
+        {
+            relativeLateralAccel = 0f;
+        }
+        prevVelocity = velocity;
+        hasPrevVelocity = true;
+
+        // 추가 생성(18일차): 지연 보상. 조향을 바꿔도 린이 목표를 따라가기까지 약 steerLagCompensation초가 걸려서, 그동안 바이크는
+        // 지금의 횡가속도로 계속 움직인다. 그래서 그만큼 뒤의 벗어난 거리·속도를 예측해 PD에 넣는다(지연이 있는 대상에 거는 예측 보상).
+        // 이것이 없으면 코너 출구에서 이미 24° 누운 채 중심선 쪽으로 계속 돌아 헤딩이 3~4° 넘어가고, 그걸 세우느라 반대쪽으로
+        // 10~13° 눕는 S자가 생겼다(LapTrace_20261120_222851, 직선 큰 린 23회 모두 코너 출구).
+        float lag = steerLagCompensation;
+        float predictedOffset = offset + offsetRate * lag + 0.5f * relativeLateralAccel * lag * lag;
+        float predictedRate = offsetRate + relativeLateralAccel * lag;
+        // 수정(18일차): 지금 값 대신 예측 값으로 PD를 계산한다. steerLagCompensation = 0이면 예전과 같다.
+        float correction = steerFrequency * steerFrequency * predictedOffset + 2f * steerDamping * steerFrequency * predictedRate;
 
         // 조향 1.0이 내는 횡가속도. 드리프트를 누르는 동안은 린 한계가 올라가 같은 조향으로 더 돈다(MaxCorneringLean이 반영한다).
         float perSteer = Physics.gravity.magnitude * Mathf.Tan(bike.MaxCorneringLean * Mathf.Deg2Rad);
@@ -629,6 +664,7 @@ public class TractionLapTest : MonoBehaviour
         bike.AutopilotThrottle = 0f;
         bike.AutopilotBrake = 0f;
         bike.AutopilotDrift = false;
+        hasPrevVelocity = false; // 추가 생성(18일차): 리스폰으로 옮겨진 속도 차이를 횡가속도로 읽지 않게 한다.
         if (fell) yield return new WaitForSeconds(1f);
         director.Respawn();
         // 리스폰 직후 한 스텝은 레이스 디렉터의 최근접 지점이 비어 있다(-1). 다음 스텝부터 거리를 읽는다.
