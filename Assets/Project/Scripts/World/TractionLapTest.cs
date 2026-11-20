@@ -252,6 +252,10 @@ public class TractionLapTest : MonoBehaviour
             // 추가 생성(17일차): 직선 최대 린과 마지막으로 떠 있던(또는 리스폰한) 시각. 자동 주행이 직선에서 흔들리는지를 요약 줄로 본다.
             float maxStraightLean = 0f;
             float maxStraightLeanAt = 0f; // 추가 생성(18일차): 직선 최대 린이 나온 중심선 거리(m). 어디서 흔들리는지 요약 줄에서 바로 찾는다.
+            // 추가 생성(18일차): 그 지점의 반경(m)과, 그 반경을 그 속도로 돌 때 필요한 린(°) = atan(v²/(g·r)).
+            // 반경 400 m 이상도 완만하게 휘어 있으면 108 km/h에서 10° 넘게 눕는 게 맞다 — 흔들림과 구별하려고 같이 찍는다.
+            float maxStraightLeanRadius = float.PositiveInfinity;
+            float maxStraightLeanNeed = 0f;
             float lastUnsettled = Time.time;
 
             while (progress < lap * total)
@@ -292,6 +296,10 @@ public class TractionLapTest : MonoBehaviour
                     {
                         maxStraightLean = lean;
                         maxStraightLeanAt = d;
+                        // 추가 생성(18일차): 그 순간의 반경과 필요한 린(위 선언 주석). 직선(반경 무한대)이면 필요한 린은 0이다.
+                        maxStraightLeanRadius = radius[IndexAt(d)];
+                        maxStraightLeanNeed = float.IsInfinity(maxStraightLeanRadius) ? 0f
+                            : Mathf.Atan(speed * speed / (Physics.gravity.magnitude * maxStraightLeanRadius)) * Mathf.Rad2Deg;
                     }
                 }
 
@@ -386,9 +394,11 @@ public class TractionLapTest : MonoBehaviour
 
             float lapTime = Time.time - lapStart;
             string mode = driftLap ? "드리프트" : "보통";
+            // 추가 생성(18일차): 직선 최대 린이 나온 곳의 반경 표시. 완전한 직선이면 "직선"으로 쓴다.
+            string straightRadius = float.IsInfinity(maxStraightLeanRadius) ? "직선" : $"반경 {maxStraightLeanRadius:0} m";
             string verdict = timedOut ? "실패(시간 초과)" : incidents == 0 ? "완주" : $"완주(사고 {incidents}건, 리스폰)";
             Line($"{lap}랩({mode}): {verdict} {Mathf.FloorToInt(lapTime / 60f)}분 {lapTime % 60f:00.0}초, 최고 {topKmh:0} km/h, " +
-                 $"최대 린 {maxLean:0.0}°(직선 {maxStraightLean:0.0}° @ {maxStraightLeanAt:0} m), 중심선에서 최대 {maxOffset:0.0} m(울타리 {barrierLine:0.0} m), " + // 수정(17·18일차)
+                 $"최대 린 {maxLean:0.0}°(직선 {maxStraightLean:0.0}° @ {maxStraightLeanAt:0} m, {straightRadius}·필요 {maxStraightLeanNeed:0.0}°),중심선에서 최대 {maxOffset:0.0} m(울타리 {barrierLine:0.0} m), " + // 수정(17·18일차)
                  $"벽 접근 {wallTouches}회, 벽 근처 체공 {wallAirTime:0.00}초, 전체 체공 {airTime:0.0}초");
             if (timedOut) break;
             lapsDone++;
