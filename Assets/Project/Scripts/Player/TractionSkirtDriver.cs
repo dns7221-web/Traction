@@ -322,9 +322,13 @@ public class TractionSkirtDriver : MonoBehaviour
         // 바깥쪽 관성(제자리가 안쪽으로 가속하는 것)만 남아, 린 40° 코너에서 횡가속도 약 8 m/s²가 전부 자락을 바깥으로 던졌다
         // (뒷자락이 날개처럼 펼쳐짐). 실제로는 기울어 도는 바이크에서 원심력과 중력의 합이 몸 아래를 향해 둘이 지워진다 —
         // 바이크가 기우는 이유와 같다. 선 채로 기울면(넘어지는 중, 세워 둔 바이크) 자락이 땅 쪽으로 처지는 것도 이 항이 한다.
-        Vector3 gravity = Physics.gravity;
-        Vector3 bodyUpWorld = hips.TransformDirection(bodyUp).normalized;
-        Vector3 gravityOffBody = gravity + gravity.magnitude * bodyUpWorld;
+        // 수정(18일차, 사용자 주행 뒤 두 번째): 위 식(중력 + g·몸 위쪽)은 앞뒤 성분까지 넣어서 틀렸다. 탄 자세는 골반이 앞으로 숙여져
+        // 있어 몸 기준 "아래"와 실제 아래의 차이가 앞쪽으로 g·sin(숙인 각도), 약 6 m/s²였다 — 뒷자락을 늘 엉덩이 쪽으로 밀어서
+        // 엉덩이가 치마 밖으로 비져나왔다. 제자리 자세가 이미 앉은 모양을 갖고 있으니, 지울 것은 코너의 좌우 성분뿐이다. 그래서 탄
+        // 바이크의 좌우 축으로 본 중력만 쓴다(바이크가 서 있으면 0, 기울면 안쪽으로 g·sin 린). 걸을 때는 쓰지 않는다.
+        Vector3 gravityOffBody = bike != null
+            ? Vector3.Dot(Physics.gravity, bike.transform.right) * bike.transform.right
+            : Vector3.zero;
         // 프레임이 크게 끊기면(0.1초 넘게, 메뉴를 여는 순간 등) 적분이 불안정해지므로 순간이동처럼 지운다.
         bool reset = !swayReady || dt > 0.1f;
 
@@ -361,7 +365,7 @@ public class TractionSkirtDriver : MonoBehaviour
                             + side * (swayWaveAt100 * waveAmount * Mathf.Sin(swayWavePhase + panelPhase))) * (speedFactor * freedom);
 
             // 반암시적 오일러(속도 먼저, 위치 나중). 감쇠는 "제자리가 움직이는 속도"에 대한 상대 속도에만 건다.
-            // 수정(18일차): 몸 기준에서 벗어난 중력(gravityOffBody)을 더한다(위 주석).
+            // 수정(18일차): 몸 기준에서 벗어난 중력(gravityOffBody, 바이크 좌우 성분만)을 더한다(위 주석).
             Vector3 acceleration = stiffness * (posed - swayTip[i]) - damping * (swayVelocity[i] - posedVelocity) + wind + gravityOffBody;
             Vector3 predicted = swayTip[i] + (swayVelocity[i] + acceleration * dt) * dt;
 
@@ -375,6 +379,17 @@ public class TractionSkirtDriver : MonoBehaviour
                 direction = Vector3.Slerp(posedDirection.normalized, direction.normalized, limit / angle);
             }
             Vector3 next = root + direction.normalized * length;
+
+            // 추가 생성(18일차, 사용자 주행 뒤 두 번째): 몸 안쪽으로는 제자리보다 들어가지 않는다. 몸(엉덩이·허벅지)과 충돌은 따로
+            // 계산하지 않아서, 제동 때 관성으로 뒷자락이 앞으로 쏠리면 엉덩이가 치마를 뚫고 나왔다. 제자리 모양(다리·차체 처리 뒤)을
+            // 몸 쪽 한계로 쓴다 — 자락이 몸 둘레에서 바깥을 향하는 방향(Facing)으로 본 이동이 음수면 그만큼 되돌린다. 바깥·옆으로는 그대로 흔들린다.
+            Vector3 outward = hips.TransformDirection(panels[i].Facing).normalized;
+            float inward = Vector3.Dot(next - posed, outward);
+            if (inward < 0f)
+            {
+                next -= inward * outward;
+                next = root + (next - root).normalized * length;
+            }
 
             // 묶은 뒤의 실제 이동으로 속도를 다시 잡는다(위치 기반 제약에서 흔히 쓰는 방식). 묶인 방향으로 쌓인 속도가 남지 않는다.
             swayVelocity[i] = (next - swayTip[i]) / dt;
