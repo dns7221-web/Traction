@@ -78,14 +78,18 @@ public class TractionSkirtDriver : MonoBehaviour
     //      밀어내기는 옆으로만 밀어 내서 양옆으로 벌어졌다.
     // 그래서 감쇠를 0.7로(한 번 살짝 넘어갔다 멈춤, 공진 없음), 진동수를 1.2 Hz로(크고 느리게), 최대 각도를 20°로, 맞바람을 2.5로,
     // 물결을 1.5로 낮췄다. 씬에는 이 값들이 저장된 적이 없어서(새 필드) 기본값을 바꾸면 바로 적용된다.
+    // 수정(19일차): 최대 각도 20° → 6°. 코너에서 뒷자락이 날개처럼 벌어지는 원인을 Play에서 한 프레임씩 껐다 켜며 나눠 보니 차체 밀어내기가
+    // 아니라 흔들림이었다(흔들림만 끄면 얌전히 붙고, 밀어내기만 끄면 그대로 벌어짐). 6°로 낮추면 벌어지지 않고 뒤로 흐른다.
+    // 1.2 Hz 스프링은 8 m/s²에 약 14 cm(a/ω²) 밀려서, 20°에서는 코너 내내 한계에 붙어 있었을 것으로 본다(계산).
+    // 바로 위 설명의 "위·아래 두 마디"는 긴 뒷자락(OuterSkirt_Back)에만 맞다. 나머지는 관절이 하나이고, 끝 본은 자식이 없어 구동되지 않는다.
     [Header("흔들림(본 스프링)")]
     [SerializeField] private bool sway = true;
     [Tooltip("자락이 제자리(다리·차체 처리 뒤 자세)로 돌아오는 진동수(Hz). 낮을수록 크고 느리게 흔들린다.")]
     [SerializeField] private float swayHz = 1.2f;
     [Tooltip("감쇠비. 0에 가까울수록 오래 출렁이고, 1이면 출렁임 없이 돌아온다.")]
     [SerializeField, Range(0f, 1f)] private float swayDamping = 0.7f;
-    [Tooltip("자락이 제자리에서 벗어날 수 있는 최대 각도(도). 다리에 얹힌 자락은 얹힌 만큼 줄어든다. 위·아래 마디가 따로 받으므로 밑단은 두 배까지 간다.")]
-    [SerializeField] private float maxSwayAngle = 20f;
+    [Tooltip("자락이 제자리에서 벗어날 수 있는 최대 각도(도). 다리에 얹힌 자락은 얹힌 만큼 줄어든다. 관절마다 따로 받으므로 관절이 둘인 긴 뒷자락은 두 배까지 간다(짧은 치마는 관절이 하나).")]
+    [SerializeField] private float maxSwayAngle = 6f;
     [Tooltip("시속 100 km에서 자락 끝을 뒤로 미는 맞바람 가속도(m/s²). 속도에 비례하고 시속 150 km에서 묶는다. 크면 뒷자락이 안장 꼬리로 밀려 날개처럼 벌어진다.")]
     [SerializeField] private float swayHeadwindAt100 = 2.5f;
     [Tooltip("시속 100 km에서 좌우 물결 가속도(m/s²). 자락마다 몸 둘레 방위만큼 위상이 밀려 치마를 따라 물결이 돈다.")]
