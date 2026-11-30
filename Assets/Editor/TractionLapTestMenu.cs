@@ -132,6 +132,23 @@ public static class TractionLapTestMenu
         TractionJumpTest.RequestRun(mode);
     }
 
+    // 추가 생성(19일차): 산사태 탈출 다운힐 — 네 장면을 한 길로(TractionDownhillRun). Auto는 Logs/DownhillRun.txt에 남긴다.
+    [MenuItem("Tools/Traction/Try Downhill")]
+    public static void TryDownhill() => RunDownhill(TractionDownhillRun.Mode.Manual);
+
+    [MenuItem("Tools/Traction/Try Downhill (Auto)")]
+    public static void TryDownhillAuto() => RunDownhill(TractionDownhillRun.Mode.Auto);
+
+    private static void RunDownhill(TractionDownhillRun.Mode mode)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Try Downhill", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionDownhillRun.RequestRun(mode);
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]

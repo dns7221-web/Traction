@@ -90,6 +90,30 @@ public class TractionObstacleTest : MonoBehaviour
     }
 #endif
 
+    // 추가 생성(19일차): 다운힐(TractionDownhillRun)이 이 장면을 길에 끼워 넣을 때 쓴다. 놓을 자리와 방향만 받고, 다시 세우기는 그쪽이 맡는다.
+    private bool embedded;
+    private Vector3 embedOrigin, embedForward;
+
+    public void Embed(Vector3 origin, Vector3 forward)
+    {
+        embedded = true;
+        embedOrigin = origin;
+        embedForward = forward;
+        barrelsAt = 45f;
+        cratesAt = 73f;
+        logsAt = 103f;
+        seesawAt = 140f;
+        plankWidth = 5.5f; // 공중 길에서는 옆으로 밀리면 떨어지므로 넓힌다.
+    }
+
+    public void ResetPieces()
+    {
+        if (root != null) Rebuild();
+    }
+
+    // 길을 따라 잰 바이크 위치. 끼워 넣었을 때는 그 자리에서 잰 거리다.
+    private float Here => embedded ? Vector3.Dot(body.position - embedOrigin, embedForward) : director.DistanceAlongTrack;
+
     private IEnumerator Start()
     {
         director = FindFirstObjectByType<TractionRaceDirector>();
@@ -104,7 +128,7 @@ public class TractionObstacleTest : MonoBehaviour
         body = bike.GetComponent<Rigidbody>();
 
         // 레이스 디렉터가 스타트 라인 배치와 자동 탑승을 끝낼 때까지 기다린다.
-        yield return new WaitForSeconds(1.5f);
+        if (!embedded) yield return new WaitForSeconds(1.5f);
         impact = bike.GetComponent<TractionDebrisImpact>();
         if (impact == null) impact = bike.gameObject.AddComponent<TractionDebrisImpact>();
 
@@ -114,6 +138,7 @@ public class TractionObstacleTest : MonoBehaviour
         plankMaterial = MakeMaterial(new Color(0.55f, 0.42f, 0.28f));
 
         Rebuild();
+        if (embedded) { running = true; yield break; }
         Place(0f, 0f);
         Debug.Log($"[Obstacle] 드럼통 {barrelsAt:0} · 상자 {cratesAt:0} · 통나무 {logsAt:0} · 시소 {seesawAt:0} m. {placeKey} = 다시 놓고 {startDistance:0} m에 세우기");
         if (mode == Mode.Auto) StartCoroutine(AutoRuns());
@@ -123,7 +148,7 @@ public class TractionObstacleTest : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
+        if (!embedded && keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
     }
 
     private void FixedUpdate()
@@ -162,6 +187,13 @@ public class TractionObstacleTest : MonoBehaviour
 
     private void Frame(float distance, out Vector3 center, out Vector3 forward, out Vector3 right)
     {
+        if (embedded)
+        {
+            forward = embedForward;
+            right = Vector3.Cross(Vector3.up, forward);
+            center = embedOrigin + forward * distance;
+            return;
+        }
         forward = director.PointAtDistance(distance + 3f) - director.PointAtDistance(distance - 3f);
         forward.y = 0f;
         forward.Normalize();
@@ -339,7 +371,8 @@ public class TractionObstacleTest : MonoBehaviour
 
     private void Measure()
     {
-        float here = director.DistanceAlongTrack;
+        float here = Here;
+        if (embedded && Mathf.Abs(body.position.y - embedOrigin.y) > 6f) return;
         foreach (Pile pile in piles)
         {
             if (pile.Reported) continue;

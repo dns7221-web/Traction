@@ -100,6 +100,39 @@ public class TractionGapTest : MonoBehaviour
     }
 #endif
 
+    // 추가 생성(19일차): 다운힐(TractionDownhillRun)이 이 장면을 길에 끼워 넣을 때 쓴다. 놓을 자리와 방향만 받고, 다시 세우기는 그쪽이 맡는다.
+    private bool embedded;
+    private Vector3 embedOrigin;
+    private float embedHeading;
+
+    public void Embed(Vector3 origin, float heading, float approach, float departure, float depth)
+    {
+        embedded = true;
+        embedOrigin = origin;
+        embedHeading = heading;
+        runUp = approach;
+        runOut = departure;
+        height = depth;
+    }
+
+    public List<Vector3> Centerline
+    {
+        get
+        {
+            List<Vector3> list = new List<Vector3>();
+            for (int i = 0; i < points.Count; i += 5) list.Add(points[i]);
+            return list;
+        }
+    }
+    public Vector3 EndPoint => points[points.Count - 1];
+    public Vector3 EndForward => tangents[tangents.Count - 1];
+
+    public void ResetPieces()
+    {
+        nearest = 0;
+        assistIntegral = 0f;
+    }
+
     private IEnumerator Start()
     {
         director = FindFirstObjectByType<TractionRaceDirector>();
@@ -116,6 +149,7 @@ public class TractionGapTest : MonoBehaviour
 
         BuildPath();
         BuildMesh();
+        if (embedded) yield break;
 
         yield return new WaitForSeconds(1.5f);
         director.Respawned += OnRespawned;
@@ -166,7 +200,8 @@ public class TractionGapTest : MonoBehaviour
     {
         totalLength = runUp + entryLength + turnLength + exitLength + runOut;
         Vector3 p = new Vector3(startXZ.x, 0f, startXZ.y);
-        float heading = 0f, highest = float.NegativeInfinity;
+        if (embedded) p = new Vector3(embedOrigin.x, 0f, embedOrigin.z);
+        float heading = embedded ? embedHeading : 0f, highest = float.NegativeInfinity;
         Terrain terrain = Terrain.activeTerrain;
         for (float d = 0f; d <= totalLength; d += Step)
         {
@@ -179,7 +214,7 @@ public class TractionGapTest : MonoBehaviour
             p += new Vector3(Mathf.Cos(middle), 0f, Mathf.Sin(middle)) * Step;
             heading += k * Step;
         }
-        floorY = (terrain != null ? highest : 0f) + height;
+        floorY = embedded ? embedOrigin.y : (terrain != null ? highest : 0f) + height;
         for (int i = 0; i < points.Count; i++) points[i] = new Vector3(points[i].x, floorY, points[i].z);
 
         gapStart = runUp + entryLength + gapStartOffset;
@@ -303,7 +338,7 @@ public class TractionGapTest : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
+        if (!embedded && keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
     }
 
     // Cinemachine이 카메라를 놓기 전에 기울기를 넣는다. 평지에서는 뱅크각이 0이라 그대로다.
@@ -332,7 +367,7 @@ public class TractionGapTest : MonoBehaviour
         Locate();
         ApplyAssist();
         // 직접 탈 때 떨어지면 잠깐 뒤 처음 자리로 되돌린다.
-        if (mode == Mode.Manual)
+        if (mode == Mode.Manual && !embedded)
         {
             if (above < -3f && fallenAt < 0f) fallenAt = Time.time;
             if (fallenAt > 0f && Time.time - fallenAt > 1.6f) Place(0f);
@@ -480,11 +515,16 @@ public class TractionGapTest : MonoBehaviour
     }
 
     private float assistIntegral;
+    private bool assisting;
 
     // 휘기 시작할 때부터 벽에서 내려올 때까지만 조향 보조를 섞는다.
     private void ApplyAssist()
     {
         bool active = !autoFollowing && above > -1f && s > runUp - 2f && s < wallEnd;
+        // 끼워 넣었을 때는 다른 장면의 보조를 지우지 않도록, 켰던 것만 끈다.
+        active &= !embedded || Mathf.Abs(above) < 14f && (body.position - points[nearest]).sqrMagnitude < 25f * 25f;
+        if (!active && embedded && !assisting) return;
+        assisting = active || bike.AssistWeight > 0.001f;
         if (!active)
         {
             bike.AssistWeight = Mathf.MoveTowards(bike.AssistWeight, 0f, 2f * Time.fixedDeltaTime);
@@ -532,6 +572,7 @@ public class TractionGapTest : MonoBehaviour
     private void OnGUI()
     {
         if (body == null || points.Count == 0 || bike == null) return;
+        if (embedded && (s < 0f || s > totalLength || (body.position - points[nearest]).sqrMagnitude > 25f * 25f)) return;
         if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 24, alignment = TextAnchor.MiddleCenter, richText = true };
         Rect area = new Rect(0f, Screen.height * 0.12f, Screen.width, 40f);
         if (above < -3f) { GUI.Label(area, "<color=#ff6666>추락</color>", style); return; }

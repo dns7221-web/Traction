@@ -81,6 +81,28 @@ public class TractionJumpTest : MonoBehaviour
     }
 #endif
 
+    // 추가 생성(19일차): 다운힐(TractionDownhillRun)이 이 장면을 길에 끼워 넣을 때 쓴다. 놓을 자리와 방향만 받고, 다시 세우기는 그쪽이 맡는다.
+    private bool embedded;
+    private Vector3 embedOrigin, embedForward;
+
+    public void Embed(Vector3 from, Vector3 direction, float approach, float depth)
+    {
+        embedded = true;
+        embedOrigin = from;
+        embedForward = direction;
+        runUp = approach;
+        height = depth;
+    }
+
+    private float Last => gap + landingLength + runOut;
+    public Vector3 EndPoint => lip + forward * Last + Vector3.up * SurfaceAt(Last);
+
+    public void ResetPieces()
+    {
+        if (flying && mode == Mode.Manual) Time.timeScale = 1f;
+        flying = flown = false;
+    }
+
     private IEnumerator Start()
     {
         director = FindFirstObjectByType<TractionRaceDirector>();
@@ -93,12 +115,15 @@ public class TractionJumpTest : MonoBehaviour
         }
         balance = bike.GetComponent<TractionBikeBalance>();
         body = bike.GetComponent<Rigidbody>();
+        if (embedded) forward = embedForward;
         right = Vector3.Cross(Vector3.up, forward);
-        lip = new Vector3(startXZ.x + runUp, HighestGround() + height, startXZ.y);
+        if (embedded) lip = embedOrigin + forward * runUp + Vector3.up * RampHeight;
+        else lip = new Vector3(startXZ.x + runUp, HighestGround() + height, startXZ.y);
 
         BuildMesh();
         predictedLine = MakeLine(new Color(1f, 0.85f, 0.2f), 0.12f);
         actualLine = MakeLine(new Color(0.25f, 0.9f, 1f), 0.07f);
+        if (embedded) yield break;
 
         yield return new WaitForSeconds(1.5f);
         director.Respawned += OnRespawned;
@@ -242,7 +267,7 @@ public class TractionJumpTest : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
+        if (!embedded && keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
     }
 
     private void Locate()
@@ -263,10 +288,10 @@ public class TractionJumpTest : MonoBehaviour
             return;
         }
         Locate();
-        if (!flying && !flown && s > -1.5f && s < gap && !bike.IsGrounded) TakeOff();
+        if (!flying && !flown && Mathf.Abs(side) < 8f && Mathf.Abs(above) < 8f && s > -1.5f && s < gap && !bike.IsGrounded) TakeOff();
         else if (flying) Fly();
 
-        if (mode == Mode.Manual)
+        if (mode == Mode.Manual && !embedded)
         {
             if (above < -height + 2f && fallenAt < 0f) fallenAt = Time.time;
             if (fallenAt > 0f && Time.time - fallenAt > 0.6f) placeRequested = true;
@@ -385,6 +410,7 @@ public class TractionJumpTest : MonoBehaviour
     private void OnGUI()
     {
         if (body == null || predictedLine == null) return;
+        if (embedded && (Mathf.Abs(side) > 15f || s < -runUp || s > Last)) return;
         if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter, richText = true };
         float speed = body.linearVelocity.magnitude * 3.6f, need = MinimumSpeed() * 3.6f;
         string color = speed < need ? "#ff6666" : "#88ff88";

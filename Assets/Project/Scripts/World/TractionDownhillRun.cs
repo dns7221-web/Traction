@@ -1,0 +1,411 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// 추가 생성(19일차): 산사태 탈출 다운힐 — 시험장 네 개를 한 길로 잇는다.
+//
+// 물체 돌파·시소(TractionObstacleTest) → 끊긴 길 벽 타기(TractionGapTest) → 출렁다리·무너지는 길(TractionBridgeTest) → 협곡 점프
+// (TractionJumpTest) 순으로, 사이사이를 내리막 길로 잇는다. 각 장면은 시험장 코드를 그대로 쓰고 놓을 자리와 방향만 넘긴다(Embed).
+// 다시 세우기·골인·시간은 여기서 맡는다. 떨어지면 그 장면 앞 내리막 길에 다시 선다.
+//
+// Tools > Traction > Try Downhill을 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
+public class TractionDownhillRun : MonoBehaviour
+{
+    public enum Mode { Manual = 1, Auto = 2 }
+
+    [SerializeField] private Vector3 top = new Vector3(-150f, 66f, 45f);
+    [SerializeField] private float connectorLength = 60f;
+    [SerializeField] private float connectorDrop = 4f;
+    [SerializeField] private float roadWidth = 12f;
+    [Tooltip("벽·다리 밖의 길에서 가운데로 돌아오는 조향을 섞는 비율. 벽과 다리는 그 장면이 따로 돕는다. 힘은 더하지 않는다.")]
+    [SerializeField, Range(0f, 1f)] private float steerAssist = 0.8f;
+    [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
+    [SerializeField] private float keyOffset = 2f;
+    [SerializeField] private Key placeKey = Key.F7;
+
+    private sealed class Section
+    {
+        public string Name;
+        public Vector3 Point, Forward;
+        public float Low;
+        public System.Action Reset;
+    }
+
+    private Mode mode = Mode.Manual;
+    private TractionRaceDirector director;
+    private TractionBikeController bike;
+    private TractionBikeBalance balance;
+    private Rigidbody body;
+    private Material material;
+    private GUIStyle style;
+
+    private readonly List<Section> sections = new List<Section>();
+    private readonly List<Vector3> path = new List<Vector3>();
+    private Vector3 finishPoint, finishForward;
+    private int current, nearest, retries;
+    private int gapFrom, gapTo, bridgeFrom, bridgeTo; // 벽·다리가 차지하는 길 번호
+    private bool ready, finished, placeRequested;
+    private float startedAt, finishTime, fallenAt = -1f;
+
+#if UNITY_EDITOR
+    private const string SessionKey = "Traction.DownhillRun";
+
+    public static void RequestRun(Mode requested)
+    {
+        UnityEditor.SessionState.SetInt(SessionKey, (int)requested);
+        UnityEditor.EditorApplication.EnterPlaymode();
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void BootFromMenu()
+    {
+        int value = UnityEditor.SessionState.GetInt(SessionKey, 0);
+        if (value == 0) return;
+        UnityEditor.SessionState.SetInt(SessionKey, 0);
+
+        foreach (TractionPhysicsProbe probe in FindObjectsByType<TractionPhysicsProbe>(FindObjectsSortMode.None))
+        {
+            probe.enabled = false;
+        }
+        new GameObject("TractionDownhillRun (auto)").AddComponent<TractionDownhillRun>().mode = (Mode)value;
+    }
+#endif
+
+    private IEnumerator Start()
+    {
+        director = FindFirstObjectByType<TractionRaceDirector>();
+        bike = FindFirstObjectByType<TractionBikeController>();
+        if (director == null || bike == null)
+        {
+            Debug.LogWarning("[Downhill] 레이스 디렉터나 바이크를 찾지 못했다. 끈다.");
+            enabled = false;
+            yield break;
+        }
+        balance = bike.GetComponent<TractionBikeBalance>();
+        body = bike.GetComponent<Rigidbody>();
+        material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        material.SetColor("_BaseColor", new Color(0.40f, 0.37f, 0.33f));
+        material.SetFloat("_Smoothness", 0.05f);
+
+        // 1) 물체 돌파와 시소
+        Vector3 at = top, forward = Vector3.right;
+        TractionObstacleTest obstacles = Child<TractionObstacleTest>("Obstacles");
+        obstacles.Embed(at + forward * 10f, forward);
+        AddSection("물체 돌파", at + forward * 4f, forward, at.y, obstacles.ResetPieces);
+        Road(at, forward, 180f, 0f, 18f);
+        at += forward * 180f;
+        yield return null;
+
+        // 2) 끊긴 길 벽 타기
+        TractionGapTest gap = Child<TractionGapTest>("Gap");
+        Section gapSection = AddSection("벽 타기", at + forward * 2f, forward, 0f, gap.ResetPieces);
+        at = Connector(at, forward);
+        gapSection.Low = at.y;
+        gap.Embed(at, Mathf.Atan2(forward.z, forward.x), 45f, 35f, at.y - 12f);
+        yield return null;
+        yield return null;
+        gapFrom = path.Count - 2;
+        path.AddRange(gap.Centerline);
+        gapTo = path.Count + 1;
+        at = gap.EndPoint;
+        forward = gap.EndForward;
+
+        // 3) 출렁다리와 무너지는 길
+        TractionBridgeTest bridge = Child<TractionBridgeTest>("Bridge");
+        Section bridgeSection = AddSection("출렁다리", at + forward * 2f, forward, 0f, bridge.ResetPieces);
+        at = Connector(at, forward);
+        bridgeSection.Low = at.y;
+        bridge.Embed(at, forward, 15f, 20f, at.y - 12f);
+        yield return null;
+        yield return null;
+        bridgeFrom = path.Count - 4;
+        StraightPath(at, at + forward * bridge.Total);
+        bridgeTo = path.Count + 4;
+        at += forward * bridge.Total;
+
+        // 4) 협곡 점프
+        TractionJumpTest jump = Child<TractionJumpTest>("Jump");
+        Section jumpSection = AddSection("협곡 점프", at + forward * 2f, forward, 0f, jump.ResetPieces);
+        at = Connector(at, forward);
+        jump.Embed(at, forward, 55f, at.y - 14f);
+        yield return null;
+        yield return null;
+        jumpSection.Low = jump.EndPoint.y;
+        StraightPath(at, jump.EndPoint);
+        finishPoint = jump.EndPoint - forward * 25f;
+        finishForward = forward;
+
+        yield return new WaitForSeconds(1.2f);
+        director.Respawned += OnRespawned;
+        PlaceAt(0, 0f);
+        ready = true;
+        startedAt = Time.time;
+        Debug.Log($"[Downhill] 길 {path.Count * 2f:0} m, 장면 {sections.Count}개, 낙차 {top.y - jump.EndPoint.y:0} m. {placeKey} = 지금 장면 다시");
+        if (mode == Mode.Auto) StartCoroutine(AutoRuns());
+    }
+
+    private void OnDestroy()
+    {
+        if (director != null) director.Respawned -= OnRespawned;
+        if (bike != null) bike.AssistWeight = 0f;
+    }
+
+    private void OnRespawned() => placeRequested = true;
+
+    // ---------- 길
+
+    private T Child<T>(string childName) where T : Component
+    {
+        GameObject go = new GameObject(childName);
+        go.transform.SetParent(transform, false);
+        return go.AddComponent<T>();
+    }
+
+    private Section AddSection(string sectionName, Vector3 point, Vector3 forward, float low, System.Action reset)
+    {
+        Section section = new Section { Name = sectionName, Point = point, Forward = forward, Low = low, Reset = reset };
+        sections.Add(section);
+        return section;
+    }
+
+    private Vector3 Connector(Vector3 from, Vector3 forward)
+    {
+        Road(from, forward, connectorLength, connectorDrop);
+        return from + forward * connectorLength + Vector3.down * connectorDrop;
+    }
+
+    // 곧은 길. drop만큼 부드럽게 내려간다.
+    private void Road(Vector3 from, Vector3 forward, float length, float drop, float wide = 0f)
+    {
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        int count = Mathf.CeilToInt(length) + 1;
+        List<Vector3> vertices = new List<Vector3>();
+        List<int> triangles = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            float u = i / (count - 1f);
+            Vector3 p = from + forward * (length * u) + Vector3.down * (drop * Mathf.SmoothStep(0f, 1f, u));
+            if (i % 2 == 0) path.Add(p);
+            float half = (wide > 0f ? wide : roadWidth) * 0.5f;
+            vertices.Add(p - right * half);
+            vertices.Add(p + right * half);
+            if (i == 0) continue;
+            int b = i * 2;
+            triangles.Add(b - 2); triangles.Add(b); triangles.Add(b + 1);
+            triangles.Add(b - 2); triangles.Add(b + 1); triangles.Add(b - 1);
+        }
+        Mesh mesh = new Mesh { name = "DownhillRoad" };
+        mesh.SetVertices(vertices);
+        mesh.SetTriangles(triangles, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+
+        GameObject go = new GameObject("Road");
+        go.transform.SetParent(transform, false);
+        Terrain terrain = Terrain.activeTerrain;
+        if (terrain != null) go.layer = terrain.gameObject.layer;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshCollider>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = material;
+        for (float d = 8f; d < length; d += 22f)
+        {
+            GameObject pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(pillar.GetComponent<Collider>());
+            pillar.transform.SetParent(transform, true);
+            Vector3 p = from + forward * d + Vector3.down * (drop * Mathf.SmoothStep(0f, 1f, d / length) + 0.8f);
+            pillar.transform.SetPositionAndRotation(new Vector3(p.x, p.y * 0.5f, p.z), Quaternion.LookRotation(forward));
+            pillar.transform.localScale = new Vector3(roadWidth * 0.5f, p.y, 1.5f);
+            pillar.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+    }
+
+    private void StraightPath(Vector3 from, Vector3 to)
+    {
+        int count = Mathf.CeilToInt(Vector3.Distance(from, to) / 2f);
+        for (int i = 0; i <= count; i++) path.Add(Vector3.Lerp(from, to, i / (float)count));
+    }
+
+    // ---------- 다시 세우기
+
+    private void PlaceAt(int index, float speed)
+    {
+        current = index;
+        Section section = sections[index];
+        section.Reset();
+        Vector3 position = section.Point + Vector3.up * 0.62f;
+        Quaternion rotation = Quaternion.LookRotation(section.Forward, Vector3.up);
+        body.linearVelocity = section.Forward * speed;
+        body.angularVelocity = Vector3.zero;
+        body.position = position;
+        body.rotation = rotation;
+        bike.FrontWheel.rotationSpeed = speed / bike.FrontWheel.radius * Mathf.Rad2Deg;
+        bike.RearWheel.rotationSpeed = speed / bike.RearWheel.radius * Mathf.Rad2Deg;
+        bike.transform.SetPositionAndRotation(position, rotation);
+        fallenAt = -1f;
+
+        float best = float.PositiveInfinity;
+        for (int i = 0; i < path.Count; i++)
+        {
+            float sqr = (path[i] - position).sqrMagnitude;
+            if (sqr < best) { best = sqr; nearest = i; }
+        }
+    }
+
+    private void Update()
+    {
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null || !keyboard[placeKey].wasPressedThisFrame) return;
+        // 골인한 뒤에는 처음부터 다시.
+        if (finished) { finished = false; startedAt = Time.time; retries = 0; current = 0; }
+        placeRequested = true;
+    }
+
+    private void FixedUpdate()
+    {
+        if (!ready) return;
+        if (placeRequested)
+        {
+            placeRequested = false;
+            retries++;
+            PlaceAt(current, 0f);
+            return;
+        }
+
+        for (int i = Mathf.Max(0, nearest - 10); i <= Mathf.Min(path.Count - 1, nearest + 20); i++)
+        {
+            if ((path[i] - body.position).sqrMagnitude < (path[nearest] - body.position).sqrMagnitude) nearest = i;
+        }
+
+        bool own = nearest >= gapFrom && nearest <= gapTo || nearest >= bridgeFrom && nearest <= bridgeTo;
+        if (!own)
+        {
+            bike.AssistSteer = FollowSteer(bike.SteerInput * keyOffset);
+            bike.AssistWeight = autoFollowing ? 0f : steerAssist;
+        }
+
+        if (current + 1 < sections.Count)
+        {
+            Section next = sections[current + 1];
+            Vector3 to = body.position - next.Point;
+            if (to.sqrMagnitude < 30f * 30f && Vector3.Dot(to, next.Forward) > 0f && bike.IsGrounded)
+            {
+                current++;
+                next.Reset(); // 오래 세워 둔 다리 대신 새로 놓은 다리를 만난다.
+            }
+        }
+        Vector3 beyond = body.position - finishPoint;
+        if (!finished && beyond.sqrMagnitude < 40f * 40f && Vector3.Dot(beyond, finishForward) > 0f)
+        {
+            finished = true;
+            finishTime = Time.time - startedAt;
+            Report($"골인 {finishTime:0.0}초, 다시 선 횟수 {retries}");
+        }
+
+        if (mode == Mode.Manual)
+        {
+            if (body.position.y < sections[current].Low - 7f && fallenAt < 0f) fallenAt = Time.time;
+            if (fallenAt > 0f && Time.time - fallenAt > 0.8f) placeRequested = true;
+        }
+    }
+
+    // ---------- 자동 시험
+
+    private IEnumerator AutoRuns()
+    {
+        TractionCrashSequence crash = director.GetComponent<TractionCrashSequence>();
+        if (crash != null) crash.enabled = false;
+        bike.AutopilotActive = true;
+        float[] speeds = { 85f, 100f, 85f, 95f, 105f, 85f, 95f, 105f };
+        int[] styles = { 0, 0, 1, 1, 1, 2, 2, 2 };
+        int passed = 0;
+        for (int run = 0; run < speeds.Length; run++)
+        {
+            for (int i = sections.Count - 1; i >= 0; i--) sections[i].Reset();
+            PlaceAt(0, 0f);
+            yield return new WaitForFixedUpdate();
+            finished = false;
+            float target = speeds[run] / 3.6f, began = startedAt = Time.time;
+            string outcome = "시간 초과", times = "";
+            int seen = 0;
+            while (Time.time - began < 120f)
+            {
+                yield return new WaitForFixedUpdate();
+                Drive(target, styles[run]);
+                if (current != seen) { times += $" {sections[seen].Name} {Time.time - began:0}초"; seen = current; }
+                if (finished) { outcome = "골인"; break; }
+                if (body.position.y < sections[current].Low - 5f) { outcome = $"추락({sections[current].Name})"; break; }
+                if (balance.HasGivenUp) { outcome = $"넘어짐({sections[current].Name})"; break; }
+            }
+            if (outcome == "골인") passed++;
+            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 |{times}");
+        }
+        Report($"끝: {passed}/{speeds.Length} 골인");
+        bike.AutopilotActive = false;
+#if UNITY_EDITOR
+        if (Application.isBatchMode) UnityEditor.EditorApplication.Exit(0);
+#endif
+    }
+
+    private float tapUntil, tapDirection;
+
+    // 자동 조종이 직접 길을 따라갈 때는 보조를 끈다(사람 흉내에서는 켠다).
+    private bool autoFollowing;
+
+    private void PathFrame(out float side, out float rate)
+    {
+        int a = Mathf.Max(0, nearest - 2), b = Mathf.Min(path.Count - 1, nearest + 2);
+        Vector3 tangent = path[b] - path[a];
+        tangent.y = 0f;
+        Vector3 right = Vector3.Cross(Vector3.up, tangent.normalized);
+        side = Vector3.Dot(body.position - path[nearest], right);
+        rate = Vector3.Dot(body.linearVelocity, right);
+    }
+
+    // 길 가운데에서 offset만큼 떨어진 선을 따라가는 조향(−1~1).
+    private float FollowSteer(float offset)
+    {
+        PathFrame(out float side, out float rate);
+        float speed = Mathf.Max(2f, bike.ForwardSpeed);
+        float wanted = Mathf.Clamp(-1.2f * (side - offset) - 2f * rate, -5f, 5f);
+        float steer = Mathf.Atan(wanted * bike.Wheelbase / (speed * speed)) * Mathf.Rad2Deg;
+        return Mathf.Clamp(steer / Mathf.Max(0.2f, bike.SteerLimitFor(steer)), -1f, 1f);
+    }
+
+    // 0 = 길 가운데를 따라감, 1 = 좌우 키를 0.15초씩 톡톡(사람 흉내), 2 = 손 놓음.
+    private void Drive(float targetSpeed, int driveStyle)
+    {
+        autoFollowing = driveStyle == 0;
+        bike.AutopilotThrottle = Mathf.Clamp01((targetSpeed - bike.ForwardSpeed) * 0.6f);
+        bike.AutopilotBrake = bike.ForwardSpeed > targetSpeed + 2f ? 0.3f : 0f;
+        if (driveStyle == 0) { bike.AutopilotSteer = FollowSteer(0f); return; }
+        if (driveStyle == 2) { bike.AutopilotSteer = 0f; return; }
+        PathFrame(out float side, out float rate);
+        if (Time.time > tapUntil + 0.2f && Mathf.Abs(side + rate * 0.5f) > 0.2f)
+        {
+            tapDirection = -Mathf.Sign(side + rate * 0.5f);
+            tapUntil = Time.time + 0.15f;
+        }
+        bike.AutopilotSteer = Time.time < tapUntil ? tapDirection : 0f;
+    }
+
+    private static void Report(string line)
+    {
+        Debug.Log("[Downhill] " + line);
+#if UNITY_EDITOR
+        string folder = Path.Combine(Application.dataPath, "..", "Logs");
+        Directory.CreateDirectory(folder);
+        File.AppendAllText(Path.Combine(folder, "DownhillRun.txt"), $"{System.DateTime.Now:MM-dd HH:mm:ss} {line}\n");
+#endif
+    }
+
+    private void OnGUI()
+    {
+        if (!ready) return;
+        if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter, richText = true };
+        string text = finished ? $"<color=#ffd84d>골인  {finishTime:0.0}초   다시 선 횟수 {retries}</color>   {placeKey} = 처음부터"
+                               : $"{sections[current].Name}   {Time.time - startedAt:0.0}초";
+        GUI.Label(new Rect(0f, Screen.height * 0.06f, Screen.width, 40f), text, style);
+    }
+}

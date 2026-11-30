@@ -117,6 +117,34 @@ public class TractionBridgeTest : MonoBehaviour
     }
 #endif
 
+    // 추가 생성(19일차): 다운힐(TractionDownhillRun)이 이 장면을 길에 끼워 넣을 때 쓴다. 놓을 자리와 방향만 받고, 다시 세우기는 그쪽이 맡는다.
+    private bool embedded;
+    private Vector3 embedOrigin, embedForward;
+
+    public void Embed(Vector3 from, Vector3 direction, float approach, float departure, float depth)
+    {
+        embedded = true;
+        embedOrigin = from;
+        embedForward = direction;
+        runUp = approach;
+        runOut = departure;
+        height = depth;
+        // 앞 장면에서 흔들린 채 들어오므로 시험장보다 넓게 놓는다.
+        plankWidth = 5f;
+        slabWidth = 10f;
+        platformWidth = 12f;
+    }
+
+    public float Total => total;
+
+    public void ResetPieces()
+    {
+        if (root != null) Rebuild();
+    }
+
+    // 다른 장면에 있을 때 이 장면의 규칙이 걸리지 않게 하는 범위.
+    private bool Near => Mathf.Abs(side) < 12f && s > -5f && s < total + 5f;
+
     private IEnumerator Start()
     {
         director = FindFirstObjectByType<TractionRaceDirector>();
@@ -135,19 +163,20 @@ public class TractionBridgeTest : MonoBehaviour
         slabMaterial = MakeMaterial(new Color(0.52f, 0.51f, 0.49f));
         ropeMaterial = MakeMaterial(new Color(0.35f, 0.28f, 0.2f));
 
-        forward = Vector3.right;
+        forward = embedded ? embedForward : Vector3.right;
         right = Vector3.Cross(Vector3.up, forward);
         bridgeStart = runUp;
         bridgeEnd = bridgeStart + plankCount * plankLength;
         slabStart = bridgeEnd + islandLength;
         slabEnd = slabStart + slabCount * slabLength;
         total = slabEnd + runOut;
-        origin = new Vector3(startXZ.x, HighestGround() + height, startXZ.y);
+        origin = embedded ? embedOrigin : new Vector3(startXZ.x, HighestGround() + height, startXZ.y);
 
         BuildPlatform(0f, bridgeStart);
         BuildPlatform(bridgeEnd, slabStart);
         BuildPlatform(slabEnd, total);
         Rebuild();
+        if (embedded) yield break;
 
         yield return new WaitForSeconds(1.5f);
         director.Respawned += OnRespawned;
@@ -330,7 +359,7 @@ public class TractionBridgeTest : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
+        if (!embedded && keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
         DrawRopes();
     }
 
@@ -349,7 +378,7 @@ public class TractionBridgeTest : MonoBehaviour
         Collapse();
         ApplyAssist();
 
-        if (mode == Mode.Manual)
+        if (mode == Mode.Manual && !embedded)
         {
             if (above < -4f && fallenAt < 0f) fallenAt = Time.time;
             if (fallenAt > 0f && Time.time - fallenAt > 1.6f) placeRequested = true;
@@ -392,8 +421,8 @@ public class TractionBridgeTest : MonoBehaviour
 
     private void Collapse()
     {
-        if (bridgeEnteredAt < 0f && s > bridgeStart + 1f && s < bridgeEnd && above > -3f) bridgeEnteredAt = Time.fixedTime;
-        if (slabEnteredAt < 0f && s > slabStart + 1f && s < slabEnd && above > -3f) slabEnteredAt = Time.fixedTime;
+        if (bridgeEnteredAt < 0f && Near && s > bridgeStart + 1f && s < bridgeEnd && above > -3f) bridgeEnteredAt = Time.fixedTime;
+        if (slabEnteredAt < 0f && Near && s > slabStart + 1f && s < slabEnd && above > -3f) slabEnteredAt = Time.fixedTime;
 
         if (bridgeEnteredAt >= 0f)
         {
@@ -546,8 +575,17 @@ public class TractionBridgeTest : MonoBehaviour
     }
 
     // 다리 조금 앞에서부터 무너지는 길이 끝날 때까지만 조향 보조를 섞는다.
+    private bool assisting;
+
     private void ApplyAssist()
     {
+        if (embedded && !Near)
+        {
+            if (assisting) bike.AssistWeight = 0f;
+            assisting = false;
+            return;
+        }
+        assisting = true;
         float fade = above > -1f ? Mathf.Clamp01((s - (bridgeStart - 14f)) / 8f) * Mathf.Clamp01((slabEnd + 6f - s) / 8f) : 0f;
         bike.AssistSteer = FollowSteer(bike.SteerInput * keyOffset);
         bike.AssistWeight = steerAssist * fade;
@@ -566,6 +604,7 @@ public class TractionBridgeTest : MonoBehaviour
     private void OnGUI()
     {
         if (body == null || root == null) return;
+        if (embedded && !Near) return;
         if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 24, alignment = TextAnchor.MiddleCenter, richText = true };
         Rect area = new Rect(0f, Screen.height * 0.12f, Screen.width, 40f);
         if (above < -4f) { GUI.Label(area, "<color=#ff6666>추락</color>", style); return; }
