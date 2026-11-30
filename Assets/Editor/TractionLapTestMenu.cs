@@ -115,6 +115,23 @@ public static class TractionLapTestMenu
         TractionBridgeTest.RequestRun(mode);
     }
 
+    // 추가 생성(19일차): 산사태 다운힐 4단계 앞부분 — 협곡 대형 점프와 예측 궤적(TractionJumpTest). Auto는 Logs/JumpTest.txt에 남긴다.
+    [MenuItem("Tools/Traction/Try Jump")]
+    public static void TryJump() => RunJumpTest(TractionJumpTest.Mode.Manual);
+
+    [MenuItem("Tools/Traction/Try Jump (Auto)")]
+    public static void TryJumpAuto() => RunJumpTest(TractionJumpTest.Mode.Auto);
+
+    private static void RunJumpTest(TractionJumpTest.Mode mode)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Try Jump", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionJumpTest.RequestRun(mode);
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]
