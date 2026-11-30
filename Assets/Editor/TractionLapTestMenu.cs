@@ -30,6 +30,23 @@ public static class TractionLapTestMenu
         TractionRideRecorder.RequestRun();
     }
 
+    // 추가 생성(19일차): 노면이 바뀌는 코너 시험(TractionSurfaceZone). Play에 들어가며 도로 위에 흙/자갈 구간이 생기고, Play를 끄면 사라진다.
+    [MenuItem("Tools/Traction/Try Surface Zone (Dirt)")]
+    public static void TryDirtZone() => TrySurfaceZone(TractionSurfaceZone.Kind.Dirt);
+
+    [MenuItem("Tools/Traction/Try Surface Zone (Gravel)")]
+    public static void TryGravelZone() => TrySurfaceZone(TractionSurfaceZone.Kind.Gravel);
+
+    private static void TrySurfaceZone(TractionSurfaceZone.Kind kind)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Try Surface Zone", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionSurfaceZone.RequestRun(kind);
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]

@@ -168,6 +168,11 @@ public class TractionSurfaceGrip : MonoBehaviour
         {
             float distance = raceDirector.DistanceFromCenterAt(hit.point);
             surface = TractionSurface.Evaluate(track, distance);
+            // 추가 생성(19일차): 도로 위 노면 구간(시험용)이 켜져 있으면 달리는 방향 위치로 재질을 바꾼다. 없으면 예전과 같다.
+            if (TractionSurfaceZone.Active != null)
+            {
+                surface = TractionSurfaceZone.Active.Apply(surface, raceDirector.DistanceAlongAt(hit.point));
+            }
         }
         else
         {
@@ -177,7 +182,7 @@ public class TractionSurfaceGrip : MonoBehaviour
         }
 
         // 경계에서는 재질 비율대로 섞는다. 페인터가 칠한 블렌드와 같은 비율이라 화면과 맞는다.
-        grip = Blend(surface, asphalt.grip, dirt.grip, gravel.grip, offroad.grip);
+        grip = GripOf(surface); // 수정(19일차): 노면 구간의 예측 한계 속도가 같은 값을 읽도록 함수로 뺐다.
         float rollingResistance = Blend(surface, asphalt.rollingResistance, dirt.rollingResistance,
                                         gravel.rollingResistance, offroad.rollingResistance);
 
@@ -185,6 +190,9 @@ public class TractionSurfaceGrip : MonoBehaviour
         ApplyRollingResistance(hit, rollingResistance);
         return true;
     }
+
+    // 추가 생성(19일차): 재질 비율 → 그립 배율(μ).
+    public float GripOf(TractionSurfaceWeights w) => Blend(w, asphalt.grip, dirt.grip, gravel.grip, offroad.grip);
 
     private static float Blend(TractionSurfaceWeights w, float asphaltValue, float dirtValue,
                                float gravelValue, float offroadValue)

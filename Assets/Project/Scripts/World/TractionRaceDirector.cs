@@ -283,6 +283,27 @@ public class TractionRaceDirector : MonoBehaviour
         return Mathf.Sqrt(bestSqr);
     }
 
+    // 추가 생성(19일차): 임의 지점(바퀴 접지점)이 중심선 위 몇 m인지. 노면 구간(TractionSurfaceZone)이 앞뒤 바퀴를 따로 판정할 때 쓴다.
+    // DistanceFromCenterAt과 같은 이유로 이번 스텝의 최근접 인덱스 앞뒤 몇 m만 훑는다.
+    public float DistanceAlongAt(Vector3 position)
+    {
+        if (centerline == null || centerline.Count < 2 || nearestIndex < 0) return DistanceAlongTrack;
+
+        int count = centerline.Count;
+        int window = Mathf.Max(4, Mathf.CeilToInt(4f / Mathf.Max(0.1f, spacing)));
+        int best = nearestIndex;
+        float bestSqr = float.PositiveInfinity;
+        for (int offset = -window; offset <= window; offset++)
+        {
+            int i = ((nearestIndex + offset) % count + count) % count;
+            float sqr = HorizontalSqrDistance(position, centerline[i]);
+            if (sqr >= bestSqr) continue;
+            bestSqr = sqr;
+            best = i;
+        }
+        return cumulative[best];
+    }
+
     // 최근접 샘플 찾기. 직전 인덱스 주변만 훑는다.
     //
     // 전수 탐색은 5000개 × 50fps = 초당 25만 번인데, 실제로는 한 물리 스텝에 최대 0.6 m(30 m/s ×
