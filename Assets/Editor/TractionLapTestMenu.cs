@@ -98,6 +98,23 @@ public static class TractionLapTestMenu
         TractionGapTest.RequestRun(mode);
     }
 
+    // 추가 생성(19일차): 산사태 다운힐 3단계 — 출렁다리와 무너지는 길(TractionBridgeTest). Auto는 Logs/BridgeTest.txt에 남긴다.
+    [MenuItem("Tools/Traction/Try Bridge")]
+    public static void TryBridge() => RunBridgeTest(TractionBridgeTest.Mode.Manual);
+
+    [MenuItem("Tools/Traction/Try Bridge (Auto)")]
+    public static void TryBridgeAuto() => RunBridgeTest(TractionBridgeTest.Mode.Auto);
+
+    private static void RunBridgeTest(TractionBridgeTest.Mode mode)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Try Bridge", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionBridgeTest.RequestRun(mode);
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]
