@@ -61,55 +61,6 @@ public class TractionSkirtDriver : MonoBehaviour
     [Tooltip("한 자락을 차체 밖으로 돌리는 최대 각도(도). 지도가 틀렸을 때 자락이 뒤집히는 것을 막는다.")]
     [SerializeField] private float maxBikePush = 70f;
 
-    // 추가 생성(18일차): 치마 흔들림(본 스프링).
-    // 지금까지 치마는 다리를 피하고 차체 밖으로 밀리기만 해서, 시속 100 km로 달려도 가만히 서 있었다. 머리카락처럼 내장 Cloth를
-    // 걸지 않고 본마다 스프링을 직접 계산하는 이유는 두 가지다.
-    //   1) 치마 안팎 두 겹(Skirt·Skirt_Inside)이 같은 본 18개를, 뒷자락 두 겹(BackSkirt_Tile·BackSkirt_Inside)과 상의 아랫단
-    //      (ClothOuter)이 같은 본 16개를 같이 쓴다. Cloth는 메시마다 따로 시뮬레이션해서 겹끼리 벌어지거나 서로 뚫는다.
-    //      본을 흔들면 그 본에 물린 메시가 전부 같이 움직인다.
-    //   2) 차체 밀어내기(폭 지도)는 흔든 "뒤에" 걸어야 흔들림이 탱크를 뚫지 않는다. Cloth 충돌체는 구·캡슐뿐이라 폭 지도를 못 옮긴다.
-    // 유니티에는 내장 스프링 본이 없고, Animation Rigging의 Damped Transform은 애니메이션 단계에서 돌아서 이 컴포넌트가
-    // LateUpdate에서 본을 되돌릴 때 지워진다. 계산은 VRM 스프링 본처럼 "자락 끝 한 점"을 시뮬레이션하고 본을 그쪽으로 돌린다.
-    // 수정(18일차, 사용자 주행 뒤): 처음 값(1.5 Hz, 감쇠 0.25, 35°, 맞바람 8, 물결 3)은 두 가지로 이상했다.
-    //   1) 출발할 때 양쪽 자락이 클래커 장난감처럼 부딪히고 튕기기를 계속했다. 감쇠 0.25는 반 번 흔들릴 때마다 44%만 남기고, 자락이
-    //      위·아래 두 마디라 아래 마디가 위 마디에 끌려 채찍처럼 휘둘린다(마디마다 35°라 밑단은 70°까지). 게다가 달릴 때 좌우 물결
-    //      진동수(약 1.26 Hz)가 고유 진동수 1.5 Hz 가까이라 감쇠 0.25에서는 공진으로 두 배쯤 커졌다.
-    //   2) 달리면 뒷자락이 날개처럼 옆으로 벌어졌다. 맞바람 8 m/s²가 뒷자락을 뒤로 35°까지 밀면 안장 꼬리 안으로 들어가고, 차체
-    //      밀어내기는 옆으로만 밀어 내서 양옆으로 벌어졌다.
-    // 그래서 감쇠를 0.7로(한 번 살짝 넘어갔다 멈춤, 공진 없음), 진동수를 1.2 Hz로(크고 느리게), 최대 각도를 20°로, 맞바람을 2.5로,
-    // 물결을 1.5로 낮췄다. 씬에는 이 값들이 저장된 적이 없어서(새 필드) 기본값을 바꾸면 바로 적용된다.
-    // 수정(19일차): 최대 각도 20° → 6°. 코너에서 뒷자락이 날개처럼 벌어지는 원인을 Play에서 한 프레임씩 껐다 켜며 나눠 보니 차체 밀어내기가
-    // 아니라 흔들림이었다(흔들림만 끄면 얌전히 붙고, 밀어내기만 끄면 그대로 벌어짐). 6°로 낮추면 벌어지지 않고 뒤로 흐른다.
-    // 1.2 Hz 스프링은 8 m/s²에 약 14 cm(a/ω²) 밀려서, 20°에서는 코너 내내 한계에 붙어 있었을 것으로 본다(계산).
-    // 바로 위 설명의 "위·아래 두 마디"는 긴 뒷자락(OuterSkirt_Back)에만 맞다. 나머지는 관절이 하나이고, 끝 본은 자식이 없어 구동되지 않는다.
-    [Header("흔들림(본 스프링)")]
-    [SerializeField] private bool sway = true;
-    [Tooltip("자락이 제자리(다리·차체 처리 뒤 자세)로 돌아오는 진동수(Hz). 낮을수록 크고 느리게 흔들린다.")]
-    [SerializeField] private float swayHz = 1.2f;
-    [Tooltip("감쇠비. 0에 가까울수록 오래 출렁이고, 1이면 출렁임 없이 돌아온다.")]
-    [SerializeField, Range(0f, 1f)] private float swayDamping = 0.7f;
-    [Tooltip("자락이 제자리에서 벗어날 수 있는 최대 각도(도). 다리에 얹힌 자락은 얹힌 만큼 줄어든다. 관절마다 따로 받으므로 관절이 둘인 긴 뒷자락은 두 배까지 간다(짧은 치마는 관절이 하나).")]
-    [SerializeField] private float maxSwayAngle = 6f;
-    [Tooltip("시속 100 km에서 자락 끝을 뒤로 미는 맞바람 가속도(m/s²). 속도에 비례하고 시속 150 km에서 묶는다. 크면 뒷자락이 안장 꼬리로 밀려 날개처럼 벌어진다.")]
-    [SerializeField] private float swayHeadwindAt100 = 2.5f;
-    [Tooltip("시속 100 km에서 좌우 물결 가속도(m/s²). 자락마다 몸 둘레 방위만큼 위상이 밀려 치마를 따라 물결이 돈다.")]
-    [SerializeField] private float swayWaveAt100 = 1.5f;
-    [Tooltip("서 있을 때 좌우 물결 진동수(Hz).")]
-    [SerializeField] private float swayWaveBaseHz = 0.5f;
-    [Tooltip("시속 100 km에서 더해지는 좌우 물결 진동수(Hz).")]
-    [SerializeField] private float swayWaveHzAt100 = 0.7f;
-    [Tooltip("바이크 속도로 설명되지 않는 이동이 한 프레임에 이만큼(m)을 넘으면 순간이동으로 보고 흔들림을 지운다.")]
-    [SerializeField] private float swayTeleportDistance = 1f;
-
-    // 추가 생성(18일차): 흔들림 상태 — 자락마다 끝 점의 위치·속도(월드)와 지난 프레임의 "제자리" 끝 위치.
-    private Vector3[] swayTip;
-    private Vector3[] swayVelocity;
-    private Vector3[] swayLastPosed;
-    private bool swayReady;
-    private float swayWavePhase;
-    private TractionBikeController swayBike;
-    private Rigidbody swayBody;
-
     private Transform hips;
     private Transform[] thighs;
     private Transform[] knees;
@@ -167,11 +118,6 @@ public class TractionSkirtDriver : MonoBehaviour
         }
 
         ReportSkinning();
-
-        // 추가 생성(18일차): 흔들림 상태 배열. 첫 LateUpdate에서 제자리로 채운다(swayReady).
-        swayTip = new Vector3[panels.Length];
-        swayVelocity = new Vector3[panels.Length];
-        swayLastPosed = new Vector3[panels.Length];
     }
 
     // 찾은 본이 실제로 메시를 움직이는지 확인한다.
@@ -278,131 +224,8 @@ public class TractionSkirtDriver : MonoBehaviour
             ApplyPanel(panel, legDirections, legFacings);
         }
 
-        // 추가 생성(18일차): 탄 바이크(걸을 때는 null). 흔들림과 차체 밀어내기가 같이 쓴다.
-        TractionBikeController bike = GetComponentInParent<TractionBikeController>();
-
-        // 추가 생성(18일차): 다리를 따라 벌린 자세를 제자리로 삼아 흔든다. 차체 밀어내기보다 먼저 해야 흔들림이 탱크를 뚫지 않는다.
-        if (sway) Sway(bike, legDirections, legFacings);
-
         // 추가 생성(14일차): 다리를 따라 벌린 다음 차체 밖으로 민다. 순서가 반대면 다리 따라가기가 밀어낸 자락을 다시 차체로 넣는다.
-        if (avoidBike) PushOutOfBike(bike); // 수정(18일차): 바이크를 LateUpdate에서 한 번 찾아 넘긴다.
-    }
-
-    // 추가 생성(18일차): 자락 끝 한 점을 질량-스프링-댐퍼로 움직이고, 본을 그 점 쪽으로 돌린다(필드 머리 주석).
-    // 목표는 "다리·차체 처리 뒤 자세"의 끝 위치다. 그 자세가 움직인 속도와 자락 끝 속도의 차이에 감쇠를 걸어서, 바이크가 시속
-    // 100 km로 달려도 그 자체로는 아무 힘이 안 생기고 속도가 "바뀔 때"(제동·가속·코너·덜컹임)만 자락이 뒤처지거나 앞서 나간다 — 관성이다.
-    // 바람(뒤로 미는 맞바람 + 좌우 물결)은 머리카락(TractionClothWind)과 같은 생각으로, 실제 항력이 아니라 화면에서 읽히는 바람이다.
-    // 패널은 부모부터 들어 있어서(CollectPanels) 위쪽 자락을 돌린 뒤 아래쪽 자락은 이미 옮겨진 자리에서 계산한다.
-    private void Sway(TractionBikeController bike, Vector3[] legDirections, Vector3[] legFacings)
-    {
-        float dt = Time.deltaTime;
-        if (dt <= 0f) return; // 일시정지: 흔들림 없이 다리·차체 처리 자세 그대로 둔다.
-
-        // 탄 바이크가 바뀌면 Rigidbody를 다시 찾는다(매 프레임 GetComponent를 부르지 않게).
-        if (bike != swayBike)
-        {
-            swayBike = bike;
-            swayBody = bike != null ? bike.GetComponent<Rigidbody>() : null;
-        }
-
-        // 바람은 탄 바이크 기준이다. 걸을 때는 0이고 관성만 남는다.
-        Vector3 bodyVelocity = swayBody != null ? swayBody.linearVelocity : Vector3.zero;
-        float speedFactor = swayBody != null ? Mathf.Min(bodyVelocity.magnitude / (100f / 3.6f), 1.5f) : 0f;
-        Vector3 back = bike != null ? -bike.transform.forward : Vector3.zero;
-        Vector3 side = bike != null ? bike.transform.right : Vector3.zero;
-
-        // 위상을 누적한다 — 속도에 따라 진동수가 바뀌어도 sin(2π·f·t)처럼 위상이 튀지 않는다.
-        swayWavePhase = Mathf.Repeat(swayWavePhase + 2f * Mathf.PI * (swayWaveBaseHz + swayWaveHzAt100 * speedFactor) * dt,
-                                     2f * Mathf.PI);
-        // 물결 세기는 유니티 내장 PerlinNoise로 0.6~1배 사이를 천천히 오간다 — 늘 같은 크기면 기계처럼 보인다.
-        float waveAmount = 0.6f + 0.4f * Mathf.PerlinNoise(Time.time * 0.3f, 0.5f);
-
-        float omega = 2f * Mathf.PI * swayHz;
-        float stiffness = omega * omega;
-        float damping = 2f * swayDamping * omega;
-
-        // 추가 생성(18일차, 사용자 주행 뒤): 몸 기준 "아래"에서 벗어난 중력 = 중력 + g·(몸 위쪽). 제자리 자세는 몸이 서 있을 때
-        // 중력이 몸 아래로 당기는 모양이라 그 몫은 이미 들어 있고, 몸이 기울었을 때 생기는 차이만 더한다. 이게 없으면 코너에서
-        // 바깥쪽 관성(제자리가 안쪽으로 가속하는 것)만 남아, 린 40° 코너에서 횡가속도 약 8 m/s²가 전부 자락을 바깥으로 던졌다
-        // (뒷자락이 날개처럼 펼쳐짐). 실제로는 기울어 도는 바이크에서 원심력과 중력의 합이 몸 아래를 향해 둘이 지워진다 —
-        // 바이크가 기우는 이유와 같다. 선 채로 기울면(넘어지는 중, 세워 둔 바이크) 자락이 땅 쪽으로 처지는 것도 이 항이 한다.
-        // 수정(18일차, 사용자 주행 뒤 두 번째): 위 식(중력 + g·몸 위쪽)은 앞뒤 성분까지 넣어서 틀렸다. 탄 자세는 골반이 앞으로 숙여져
-        // 있어 몸 기준 "아래"와 실제 아래의 차이가 앞쪽으로 g·sin(숙인 각도), 약 6 m/s²였다 — 뒷자락을 늘 엉덩이 쪽으로 밀어서
-        // 엉덩이가 치마 밖으로 비져나왔다. 제자리 자세가 이미 앉은 모양을 갖고 있으니, 지울 것은 코너의 좌우 성분뿐이다. 그래서 탄
-        // 바이크의 좌우 축으로 본 중력만 쓴다(바이크가 서 있으면 0, 기울면 안쪽으로 g·sin 린). 걸을 때는 쓰지 않는다.
-        Vector3 gravityOffBody = bike != null
-            ? Vector3.Dot(Physics.gravity, bike.transform.right) * bike.transform.right
-            : Vector3.zero;
-        // 프레임이 크게 끊기면(0.1초 넘게, 메뉴를 여는 순간 등) 적분이 불안정해지므로 순간이동처럼 지운다.
-        bool reset = !swayReady || dt > 0.1f;
-
-        for (int i = 0; i < panels.Length; i++)
-        {
-            Transform bone = panels[i].Bone;
-            Vector3 root = bone.position;
-            Vector3 posed = bone.GetChild(0).position;
-            Vector3 posedDirection = posed - root;
-            float length = posedDirection.magnitude;
-            if (length < 1e-4f) continue;
-
-            // 순간이동: 바이크 속도로 설명되지 않는 이동(리스폰·재시작·세우기·타기)은 관성으로 읽지 않고 제자리에서 다시 시작한다.
-            Vector3 unexplained = posed - swayLastPosed[i] - bodyVelocity * dt;
-            if (reset || unexplained.sqrMagnitude > swayTeleportDistance * swayTeleportDistance)
-            {
-                swayTip[i] = posed;
-                swayVelocity[i] = bodyVelocity;
-                swayLastPosed[i] = posed;
-                continue;
-            }
-
-            Vector3 posedVelocity = (posed - swayLastPosed[i]) / dt;
-            swayLastPosed[i] = posed;
-
-            // 다리에 얹힌 자락일수록 덜 흔든다. 앞자락은 앉으면 허벅지 위에 얹히고 맞바람에 눌려 있어야 맞다 — 그대로 흔들면
-            // 다리를 뚫는다(다리와는 충돌을 따로 계산하지 않는다).
-            TryGetInfluence(panels[i], legDirections, legFacings, out float onLeg, out _);
-            float freedom = 1f - onLeg * follow * weight;
-
-            // 몸 둘레 방위(골반 기준 수평)를 위상으로 써서, 물결이 치마를 따라 돈다.
-            float panelPhase = Mathf.Atan2(panels[i].Facing.x, panels[i].Facing.z);
-            Vector3 wind = (back * swayHeadwindAt100
-                            + side * (swayWaveAt100 * waveAmount * Mathf.Sin(swayWavePhase + panelPhase))) * (speedFactor * freedom);
-
-            // 반암시적 오일러(속도 먼저, 위치 나중). 감쇠는 "제자리가 움직이는 속도"에 대한 상대 속도에만 건다.
-            // 수정(18일차): 몸 기준에서 벗어난 중력(gravityOffBody, 바이크 좌우 성분만)을 더한다(위 주석).
-            Vector3 acceleration = stiffness * (posed - swayTip[i]) - damping * (swayVelocity[i] - posedVelocity) + wind + gravityOffBody;
-            Vector3 predicted = swayTip[i] + (swayVelocity[i] + acceleration * dt) * dt;
-
-            // 길이는 본 길이 그대로, 방향은 제자리에서 최대 각도 안으로 묶는다.
-            Vector3 direction = predicted - root;
-            if (direction.sqrMagnitude < 1e-8f) direction = posedDirection;
-            float limit = maxSwayAngle * freedom;
-            float angle = Vector3.Angle(posedDirection, direction);
-            if (angle > limit && angle > 1e-3f)
-            {
-                direction = Vector3.Slerp(posedDirection.normalized, direction.normalized, limit / angle);
-            }
-            Vector3 next = root + direction.normalized * length;
-
-            // 추가 생성(18일차, 사용자 주행 뒤 두 번째): 몸 안쪽으로는 제자리보다 들어가지 않는다. 몸(엉덩이·허벅지)과 충돌은 따로
-            // 계산하지 않아서, 제동 때 관성으로 뒷자락이 앞으로 쏠리면 엉덩이가 치마를 뚫고 나왔다. 제자리 모양(다리·차체 처리 뒤)을
-            // 몸 쪽 한계로 쓴다 — 자락이 몸 둘레에서 바깥을 향하는 방향(Facing)으로 본 이동이 음수면 그만큼 되돌린다. 바깥·옆으로는 그대로 흔들린다.
-            Vector3 outward = hips.TransformDirection(panels[i].Facing).normalized;
-            float inward = Vector3.Dot(next - posed, outward);
-            if (inward < 0f)
-            {
-                next -= inward * outward;
-                next = root + (next - root).normalized * length;
-            }
-
-            // 묶은 뒤의 실제 이동으로 속도를 다시 잡는다(위치 기반 제약에서 흔히 쓰는 방식). 묶인 방향으로 쌓인 속도가 남지 않는다.
-            swayVelocity[i] = (next - swayTip[i]) / dt;
-            swayTip[i] = next;
-
-            bone.rotation = Quaternion.FromToRotation(posedDirection, next - root) * bone.rotation;
-        }
-
-        swayReady = true;
+        if (avoidBike) PushOutOfBike();
     }
 
     // 추가 생성(14일차): 탄 바이크의 폭 지도. 라이더는 탈 때 바이크의 안장 소켓 아래로 붙으므로 부모에서 찾는다.
@@ -411,9 +234,9 @@ public class TractionSkirtDriver : MonoBehaviour
     private float[,] widthMap;     // [앞뒤 칸, 높이 칸] = 그 칸에서 차체의 |x| 최댓값(바이크 로컬, m). 0이면 차체 없음.
     private Vector3 widthOrigin;   // 지도 (0, 0) 칸의 바이크 로컬 (z, y) 시작점. x는 쓰지 않는다.
 
-    // 수정(18일차): 탄 바이크를 LateUpdate에서 찾아 넘겨받는다(흔들림과 같이 쓴다). 예전에는 여기서 GetComponentInParent를 불렀다.
-    private void PushOutOfBike(TractionBikeController bike)
+    private void PushOutOfBike()
     {
+        TractionBikeController bike = GetComponentInParent<TractionBikeController>();
         if (bike == null) return;   // 걷는 중
         if (bike != widthBike)
         {
