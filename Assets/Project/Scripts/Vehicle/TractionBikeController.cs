@@ -116,6 +116,7 @@ public class TractionBikeController : MonoBehaviour
     private Rigidbody body;
     private float steerInput;
     private float currentSteerAngle;
+    private TractionBikeBalance balance; // 추가 생성(19일차)
     private bool driftHeld;
     private float driftCharge;
     // 추가 생성: 사운드(TractionBikeAudio)가 읽는다. FixedUpdate 지역 변수로만 두면 밖에서 볼 수 없다.
@@ -185,7 +186,7 @@ public class TractionBikeController : MonoBehaviour
     public WheelCollider RearWheel => rearWheel;
     // Surfaced for the debug overlay. Both of these decide how far the bike is asked to lean, so
     // when a small steering input demands a huge lean, these are the two numbers to read first.
-    public float SteerLimit => SteerLimitAtCurrentSpeed();
+    public float SteerLimit => SteerLimitAtCurrentSpeed(steerInput); // 수정(19일차): 기운 면에서는 좌우 한계가 다르다.
     // 추가 생성: F3 오버레이가 게이지를 그리기 위해 읽는다.
     public float DriftCharge => driftCharge;
     public bool DriftAssistActive => driftHeld;
@@ -213,6 +214,7 @@ public class TractionBikeController : MonoBehaviour
     private void Awake()
     {
         body = GetComponent<Rigidbody>();
+        balance = GetComponent<TractionBikeBalance>(); // 추가 생성(19일차): 기운 면의 조향 한계를 구할 때 읽는다. 없으면 예전 식만 쓴다.
         if (frontWheel != null && rearWheel != null)
         {
             Vector3 axleMidpoint = (frontWheel.transform.localPosition + rearWheel.transform.localPosition) * 0.5f;
@@ -390,7 +392,7 @@ public class TractionBikeController : MonoBehaviour
     {
         // Lerp rather than snap: an instant steering angle change at speed spikes the front tyre's
         // slip angle for one physics step, which reads as the bike suddenly snapping sideways.
-        float targetAngle = steerInput * SteerLimitAtCurrentSpeed();
+        float targetAngle = steerInput * SteerLimitAtCurrentSpeed(steerInput);
         currentSteerAngle = Mathf.Lerp(currentSteerAngle, targetAngle, steerSmoothing * Time.fixedDeltaTime);
         frontWheel.steerAngle = currentSteerAngle;
     }
@@ -401,7 +403,10 @@ public class TractionBikeController : MonoBehaviour
     // 추가 생성: 필드(maxCorneringLean)가 아니라 프로퍼티(MaxCorneringLean)를 읽는다. 필드를 직접
     // 읽으면 Q 드리프트 보너스가 밸런스의 목표 린에는 반영되면서 여기 조향 한계에는 안 걸려서,
     // "몸은 더 눕는데 핸들은 그만큼 안 꺾이는" 불일치가 난다.
-    private float SteerLimitAtCurrentSpeed()
+    //
+    // 수정(19일차): 옆으로 기운 면에서는 중력의 옆 성분 때문에 위쪽으로 트는 한계와 아래쪽으로 트는 한계가 다르다. 노면에서 잰 린이
+    // 한계 안이어야 한다는 조건 |a_옆 − g_옆| ≤ 겉보기 하중 × tan(한계)를 조향 방향에 대해 푼다. 평지에서는 예전 식이다.
+    private float SteerLimitAtCurrentSpeed(float direction)
     {
         float speed = Mathf.Abs(ForwardSpeed);
         // Below walking pace the formula divides by almost nothing and the limit is meaningless;
@@ -410,6 +415,13 @@ public class TractionBikeController : MonoBehaviour
 
         float tanSteer = Physics.gravity.magnitude * Wheelbase
                          * Mathf.Tan(MaxCorneringLean * Mathf.Deg2Rad) / (speed * speed);
+        if (balance != null && balance.SurfaceWeight > 0f)
+        {
+            float grip = balance.NormalAcceleration * Mathf.Tan(MaxCorneringLean * Mathf.Deg2Rad);
+            // 왼쪽(−)으로 틀 때는 왼쪽으로 당기는 중력만큼 여유가 늘고, 오른쪽으로 틀 때는 그만큼 준다.
+            float available = direction < 0f ? grip + balance.SideGravity : grip - balance.SideGravity;
+            tanSteer = Mathf.Max(0f, available) * Wheelbase / (speed * speed);
+        }
         return Mathf.Min(maxSteerAngle, Mathf.Atan(tanSteer) * Mathf.Rad2Deg);
     }
 

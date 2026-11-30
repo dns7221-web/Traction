@@ -76,6 +76,53 @@ public class TractionBikeBalance : MonoBehaviour
     // 상한은 거의 수직으로 떨어질 때 목표가 따라 수직이 되지 않게 막는다(착지 경사는 5~12°라 20°면 충분하다).
     [SerializeField] private float maxAirPitchTarget = 20f;
 
+    // 추가 생성(19일차): 노면 기준 자세(뱅크·벽 타기).
+    //
+    // 지금까지는 "위쪽 = 월드 위"였다. 평지에서는 맞지만 기울어진 면에서는 틀린다. 수직 벽을 도는 바이크는 핸들을 곧게 두고도 누워 있어야
+    // 하는데, 조향 0이면 목표 린 0이라 밸런스가 바이크를 세우려다 벽에서 떼어 낸다. 린 70°를 넘으면 넘어진 것으로 보는 것도 같은 문제다.
+    //
+    // 정상 선회의 자세는 "겉보기 중력"(실제 가속도 − 중력)의 방향이다. 노면 법선에서 잰 린 β는
+    //   tan β = (a_옆 − g_옆) / (g_법선 + a_법선)
+    //     a_옆   : 조향이 만드는 노면 안의 옆 가속도(v²·tan(조향)/휠베이스)
+    //     g_옆   : 중력의 노면 안 옆 성분
+    //     g_법선 : 중력이 노면을 누르는 성분
+    //     a_법선 : 오목한 면을 따라 돌 때 생기는 법선 방향 가속도(v²·노면 곡률)
+    // 이고 월드 기준 린은 뱅크각 + β다. 평지(뱅크 0, 곡률 0)에서는 tan β = v²/(g·r)로 예전 식과 같다. 반경 r인 수직 벽에서는
+    // β = −atan(g·r/v²), 월드 기준 atan(v²/(g·r))로 실제 벽 타기와 같다.
+    //
+    // 옆으로 기운 정도가 bankStart보다 작으면 예전 코드를 그대로 탄다(SurfaceWeight = 0). 트랙은 폭 방향으로 평평하므로 지금까지의
+    // 주행과 측정값이 바뀌지 않게 하려는 것이다.
+    [Header("Surface frame")]
+    [Tooltip("노면이 옆으로 이 각도(도)보다 덜 기울었으면 예전처럼 월드 위쪽을 기준으로 한다.")]
+    [SerializeField] private float bankStart = 8f;
+    [Tooltip("이 각도(도)부터 완전히 노면 기준으로 한다. 사이는 부드럽게 섞는다.")]
+    [SerializeField] private float bankFull = 16f;
+    [Tooltip("노면 법선을 부드럽게 따라가는 시간(초). 면이 꺾인 메시에서 법선이 계단처럼 바뀌는 것을 눌러 준다.")]
+    [SerializeField] private float surfaceFilterTime = 0.08f;
+    [Tooltip("오목한 면의 법선 가속도를 부드럽게 따라가는 시간(초). 서스펜션이 출렁이는 피치를 곡률로 읽지 않게 한다.")]
+    [SerializeField] private float curvatureFilterTime = 0.15f;
+    [Tooltip("바퀴가 뜬 뒤 이 시간(초) 동안은 마지막 노면 기준을 유지한다. 벽에서 잠깐 튄 것을 넘어짐으로 보지 않게 한다.")]
+    [SerializeField] private float surfaceHoldTime = 0.25f;
+    [Tooltip("유지 시간이 지난 뒤 월드 기준으로 돌아가는 빠르기(1/초).")]
+    [SerializeField] private float surfaceReleaseRate = 4f;
+
+    private Vector3 surfaceNormal = Vector3.up;
+    private float normalCurveAcceleration;
+    private float lastSurfaceTime = float.NegativeInfinity;
+
+    // 노면 기준을 얼마나 쓰는지(0 = 예전 그대로, 1 = 완전히 노면 기준). 선회(TractionBikeCornering)와 조향 한계(컨트롤러)도 같은 값을 읽는다.
+    public float SurfaceWeight { get; private set; }
+    // 뱅크각(도, 왼쪽으로 기운 법선이 +). 린과 같은 부호라 (린 − 뱅크각)이 노면에서 잰 린이다.
+    public float BankAngle { get; private set; }
+    // 선회 토크의 축. 평지에서는 월드 위.
+    public Vector3 SurfaceUp { get; private set; } = Vector3.up;
+    // 노면을 누르는 겉보기 가속도(g_법선 + a_법선, m/s²). 평지에서는 g.
+    public float NormalAcceleration { get; private set; } = 9.81f;
+    // 중력의 노면 안 옆 성분(m/s², 왼쪽 +). 평지에서는 0.
+    public float SideGravity { get; private set; }
+    // 노면에서 잰 린(도). 평지에서는 LeanAngle과 같다.
+    public float SurfaceLean => Mathf.DeltaAngle(BankAngle, LeanAngle);
+
     private Rigidbody body;
     private TractionBikeController controller;
 
@@ -98,9 +145,11 @@ public class TractionBikeBalance : MonoBehaviour
 
     private void FixedUpdate()
     {
+        UpdateSurfaceFrame(); // 추가 생성(19일차)
         LeanAngle = MeasureLeanAngle();
         TargetLeanAngle = ComputeTargetLean();
-        HasGivenUp = Mathf.Abs(LeanAngle) > giveUpLean;
+        // 수정(19일차): 벽에서는 90° 가까이 누워 있는 게 정상이므로 노면에서 잰 린으로 판단한다. 평지에서는 예전과 같다.
+        HasGivenUp = Mathf.Abs(SurfaceWeight > 0f ? SurfaceLean : LeanAngle) > giveUpLean;
 
         // With both wheels off the ground there is nothing to react against, and a correction
         // applied in mid-air just spins the whole bike about its own axis — it reads as the bike
@@ -126,7 +175,7 @@ public class TractionBikeBalance : MonoBehaviour
 
         if (!controller.IsGrounded)
         {
-            TargetLeanAngle = 0f;
+            TargetLeanAngle = BankAngle; // 수정(19일차): 평지에서는 0. 벽에서 잠깐 튀었을 때 월드 위로 세우지 않는다.
             ApplyAirAttitude(rollRate);
             return;
         }
@@ -151,7 +200,7 @@ public class TractionBikeBalance : MonoBehaviour
     // 막는 것은 요 스핀이지 −80°로 고꾸라지는 것이 아니었다(maxAirPitchTarget 주석).
     private void ApplyAirAttitude(float rollRate)
     {
-        float errorRad = -LeanAngle * Mathf.Deg2Rad;
+        float errorRad = (BankAngle - LeanAngle) * Mathf.Deg2Rad; // 수정(19일차): 평지에서는 뱅크각 0이라 예전 식(−린)과 같다.
         float accel = airResponseFrequency * airResponseFrequency * errorRad
                       - 2f * airDampingRatio * airResponseFrequency * rollRate;
         accel = Mathf.Clamp(accel, -maxAirAngularAcceleration, maxAirAngularAcceleration);
@@ -204,6 +253,66 @@ public class TractionBikeBalance : MonoBehaviour
         return Vector3.SignedAngle(upInRollPlane, transform.up, forward);
     }
 
+    // 추가 생성(19일차): 바퀴가 닿은 면의 기준을 갱신한다(Surface frame 머리 주석).
+    private void UpdateSurfaceFrame()
+    {
+        float dt = Time.fixedDeltaTime;
+        Vector3 forward = transform.forward;
+
+        Vector3 normalSum = Vector3.zero;
+        if (controller.FrontWheel != null && controller.FrontWheel.GetGroundHit(out WheelHit frontHit)) normalSum += frontHit.normal;
+        if (controller.RearWheel != null && controller.RearWheel.GetGroundHit(out WheelHit rearHit)) normalSum += rearHit.normal;
+
+        bool touching = normalSum.sqrMagnitude > 0.01f;
+        if (touching)
+        {
+            // 방금까지 떠 있었으면 옛 법선에서 따라오게 하지 않고 새 면을 바로 받아들인다.
+            bool stale = Time.fixedTime - lastSurfaceTime > surfaceHoldTime;
+            float blend = stale ? 1f : 1f - Mathf.Exp(-dt / Mathf.Max(0.001f, surfaceFilterTime));
+            surfaceNormal = Vector3.Slerp(surfaceNormal, normalSum.normalized, blend).normalized;
+            if (stale) normalCurveAcceleration = 0f;
+            lastSurfaceTime = Time.fixedTime;
+        }
+        else if (Time.fixedTime - lastSurfaceTime > surfaceHoldTime)
+        {
+            surfaceNormal = Vector3.Slerp(surfaceNormal, Vector3.up, 1f - Mathf.Exp(-dt * surfaceReleaseRate)).normalized;
+        }
+
+        // 뱅크각: 법선이 롤 평면에서 월드 위쪽으로부터 얼마나 기울었나. 오르막·내리막(앞뒤로 기운 면)은 투영에서 빠진다.
+        Vector3 up = Vector3.ProjectOnPlane(Vector3.up, forward);
+        Vector3 normalInRoll = Vector3.ProjectOnPlane(surfaceNormal, forward);
+        float bank = 0f;
+        // 거의 수직으로 서서 올라가는 자세에서는 롤 평면에 위쪽이 남지 않아 각도가 뜻을 잃는다.
+        if (up.sqrMagnitude > 0.04f && normalInRoll.sqrMagnitude > 0.04f) bank = Vector3.SignedAngle(up, normalInRoll, forward);
+
+        SurfaceWeight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(bankStart, bankFull, Mathf.Abs(bank)));
+        BankAngle = bank * SurfaceWeight;
+
+        float g = Physics.gravity.magnitude;
+        if (SurfaceWeight <= 0f)
+        {
+            SurfaceUp = Vector3.up;
+            NormalAcceleration = g;
+            SideGravity = 0f;
+            normalCurveAcceleration = 0f;
+            return;
+        }
+
+        SurfaceUp = Vector3.Slerp(Vector3.up, surfaceNormal, SurfaceWeight).normalized;
+        Vector3 right = Vector3.Cross(surfaceNormal, Vector3.ProjectOnPlane(forward, surfaceNormal).normalized);
+
+        // 오목한 면을 따라 돌면 앞이 들리는 쪽(법선 쪽)으로 계속 돈다. 그 속도 × 전진 속도 = 법선 방향 가속도(v²/곡률반경).
+        // 노면 법선을 미분하면 메시의 면이 꺾일 때마다 튀므로 차체가 실제로 도는 속도로 잰다. 볼록한 쪽은 쓰지 않는다.
+        float noseUpRate = -Vector3.Dot(body.angularVelocity, right);
+        float curve = touching ? Mathf.Max(0f, noseUpRate * Mathf.Max(0f, controller.ForwardSpeed)) : normalCurveAcceleration;
+        normalCurveAcceleration = Mathf.Lerp(normalCurveAcceleration, curve, 1f - Mathf.Exp(-dt / Mathf.Max(0.001f, curvatureFilterTime)));
+
+        float gravityNormal = -Vector3.Dot(Physics.gravity, surfaceNormal);
+        // 분모가 0 근처면(느린 속도로 수직 벽) 각도가 폭주한다. 0.15 g 아래로는 내리지 않는다 — 어차피 그 하중이면 타이어가 못 버틴다.
+        NormalAcceleration = Mathf.Max(0.15f * g, Mathf.Lerp(g, gravityNormal + normalCurveAcceleration, SurfaceWeight));
+        SideGravity = -Vector3.Dot(Physics.gravity, right) * SurfaceWeight; // 왼쪽 +
+    }
+
     // The lean a steady corner requires, from the balance of gravity and centripetal acceleration:
     //   tan(lean) = v^2 / (g * r),  with turn radius r = wheelbase / tan(steerAngle)
     // This is why a bike leans at all — it is the angle at which the combined force through the
@@ -212,6 +321,16 @@ public class TractionBikeBalance : MonoBehaviour
     {
         float speed = Mathf.Abs(controller.ForwardSpeed);
         float steer = controller.CurrentSteerAngle;
+
+        // 추가 생성(19일차): 옆으로 기운 면에서는 노면 기준 식을 쓴다(Surface frame 머리 주석). 걷는 속도에서는 예전처럼 똑바로 세운다.
+        if (SurfaceWeight > 0f && speed >= lowSpeedThreshold)
+        {
+            // 조향 +가 오른쪽이라 왼쪽을 +로 잡는 옆 가속도는 부호가 반대다.
+            float side = -speed * speed * Mathf.Tan(steer * Mathf.Deg2Rad) / Mathf.Max(0.1f, controller.Wheelbase);
+            float beta = Mathf.Atan2(side - SideGravity, NormalAcceleration) * Mathf.Rad2Deg;
+            // 린 한계는 타이어가 버티는 각도(tan = μ)이므로 노면에서 잰 린에 건다.
+            return BankAngle + Mathf.Clamp(beta, -controller.MaxCorneringLean, controller.MaxCorneringLean);
+        }
 
         if (speed < lowSpeedThreshold || Mathf.Abs(steer) < 0.1f)
         {

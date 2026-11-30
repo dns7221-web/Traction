@@ -104,7 +104,8 @@ public class TractionBikeCornering : MonoBehaviour
     // 앞바퀴 하중이 12 N에서 2244 N까지 널뛴 것도 같은 피치 토크의 흔적이다.
     private float MeasureYawRate()
     {
-        return Vector3.Dot(body.angularVelocity, Vector3.up);
+        // 수정(19일차): 옆으로 기운 면에서는 노면 법선 축. SurfaceUp은 평지에서 월드 위 그대로다.
+        return Vector3.Dot(body.angularVelocity, balance.SurfaceUp);
     }
 
     // 현재 린 각도가 요구하는 정상 선회 요레이트를 만들어내는 요 토크.
@@ -121,6 +122,13 @@ public class TractionBikeCornering : MonoBehaviour
         // 넘어지는 중인 바이크를 그 속도로 돌리라는 뜻이고, 그게 회복을 방해해서 넘어짐을
         // 확정시킨다. 실제 바이크가 정상 선회에서 내는 요레이트는 1 rad/s 안쪽이다.
         float raw = -Physics.gravity.magnitude * Mathf.Tan(lean * Mathf.Deg2Rad) / speed;
+        // 추가 생성(19일차): 옆으로 기운 면에서는 노면에서 잰 린이 만드는 옆 가속도(겉보기 하중 × tan + 중력의 옆 성분)로 돈다.
+        // 수직 벽에서 균형 잡힌 린이면 이 값이 0이 된다 — 핸들을 곧게 두고 벽을 따라가는 상태다.
+        if (balance.SurfaceWeight > 0f)
+        {
+            float beta = Mathf.Clamp(balance.SurfaceLean, -leanClamp, leanClamp);
+            raw = -(balance.NormalAcceleration * Mathf.Tan(beta * Mathf.Deg2Rad) + balance.SideGravity) / speed;
+        }
         TargetYawRate = Mathf.Clamp(raw, -maxTargetYawRate, maxTargetYawRate);
 
         float accel = yawResponse * (TargetYawRate - ActualYawRate);
@@ -132,7 +140,8 @@ public class TractionBikeCornering : MonoBehaviour
         //
         // ForceMode.Acceleration은 관성 텐서를 무시한다. 덕분에 위 응답값이 바이크 질량을 나중에
         // 바꿔도 그대로 의미를 유지한다 — 밸런스 쪽과 같은 이유로 같은 모드를 쓴다.
-        body.AddTorque(Vector3.up * accel, ForceMode.Acceleration);
+        // 수정(19일차): 옆으로 기운 면에서는 노면 법선 축(측정과 같은 축). 평지에서는 월드 위.
+        body.AddTorque(balance.SurfaceUp * accel, ForceMode.Acceleration);
     }
 
     // 차체가 옆으로 흘러가는 성분만 골라서 감쇠한다.
