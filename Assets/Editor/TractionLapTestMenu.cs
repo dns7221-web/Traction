@@ -64,6 +64,23 @@ public static class TractionLapTestMenu
         TractionWallTest.RequestRun(mode);
     }
 
+    // 추가 생성(19일차): 산사태 다운힐 1단계 — 물체 돌파와 시소 다리(TractionObstacleTest). Auto는 10번 지나가고 Logs/ObstacleTest.txt에 남긴다.
+    [MenuItem("Tools/Traction/Try Obstacles")]
+    public static void TryObstacles() => RunObstacleTest(TractionObstacleTest.Mode.Manual);
+
+    [MenuItem("Tools/Traction/Try Obstacles (Auto)")]
+    public static void TryObstaclesAuto() => RunObstacleTest(TractionObstacleTest.Mode.Auto);
+
+    private static void RunObstacleTest(TractionObstacleTest.Mode mode)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Try Obstacles", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionObstacleTest.RequestRun(mode);
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]

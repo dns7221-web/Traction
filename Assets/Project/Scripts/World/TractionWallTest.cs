@@ -27,7 +27,7 @@ public class TractionWallTest : MonoBehaviour
     [SerializeField] private int segments = 240;
 
     [Header("연습")]
-    [SerializeField] private Key placeKey = Key.F8;
+    [SerializeField] private Key placeKey = Key.F7; // F8은 렉 미터 숨기기 키와 겹친다
 
     // 자동 시연 한 단계: 올라갈 경사(도, 90 = 수직 벽), 목표 속도(m/s), 유지 시간(초).
     private struct Stage

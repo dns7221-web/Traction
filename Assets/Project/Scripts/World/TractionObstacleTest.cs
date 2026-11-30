@@ -1,0 +1,471 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// 추가 생성(19일차): 산사태 다운힐 1단계 시험 — 물체 돌파(드럼통·상자·통나무)와 시소 다리.
+//
+// 지금까지는 세계에서 오토바이만 물리로 움직였다. 길 위의 물체가 무게대로 밀리고 무너지면 같은 물리라도 눈에 보인다. 헤어핀 앞
+// 200 m 직선(498~698 m)에 차례로 놓는다. TractionSurfaceZone·TractionWallTest처럼 메뉴로 켰을 때만 Play 안에 생기고 씬은 바꾸지 않는다.
+//
+// 자동 시험(Auto)은 속도와 좌우 위치를 바꿔 10번 지나가며, 넘어졌는지와 속도 손실, 운동량(오토바이가 잃은 것 대 물체가 얻은 것)을
+// Logs/ObstacleTest.txt에 남긴다.
+public class TractionObstacleTest : MonoBehaviour
+{
+    public enum Mode { Manual = 1, Auto = 2 }
+
+    [Header("놓는 자리(중심선 m)")]
+    [SerializeField] private float startDistance = 505f;
+    [SerializeField] private float barrelsAt = 540f;
+    [SerializeField] private float cratesAt = 568f;
+    [SerializeField] private float logsAt = 598f;
+    [SerializeField] private float seesawAt = 640f;
+    [SerializeField] private float endDistance = 664f;
+
+    [Header("무게(kg)")]
+    [SerializeField] private float barrelMass = 18f;
+    [SerializeField] private float crateMass = 8f;
+    [SerializeField] private float logMass = 11f;
+    [SerializeField] private float plankMass = 60f;
+
+    [Header("시소 다리(m)")]
+    [SerializeField] private float plankLength = 16f;
+    [SerializeField] private float plankWidth = 2.8f;
+    [SerializeField] private float plankThickness = 0.06f;
+    [SerializeField] private float pivotHeight = 1.1f;
+
+    [Header("연습")]
+    [SerializeField] private Key placeKey = Key.F7;
+
+    private sealed class Pile
+    {
+        public string Name;
+        public float Distance;
+        public readonly List<Rigidbody> Bodies = new List<Rigidbody>();
+        public bool Entered, Reported;
+        public float EntrySpeed, MinSpeed, EntryTime, PeakMomentum;
+    }
+
+    private Mode mode = Mode.Manual;
+    private TractionRaceDirector director;
+    private TractionBikeController bike;
+    private TractionBikeBalance balance;
+    private TractionDebrisImpact impact;
+    private Rigidbody body;
+
+    private readonly List<Pile> piles = new List<Pile>();
+    private Transform root;
+    private Rigidbody plank;
+    private Vector3 plankForward;
+    private float plankMin, plankMax;
+    private string message = "";
+    private float messageUntil;
+    private GUIStyle style;
+    private bool placeRequested;
+    private bool running;
+    private Material barrelMaterial, crateMaterial, logMaterial, plankMaterial;
+
+#if UNITY_EDITOR
+    private const string SessionKey = "Traction.ObstacleTest";
+
+    public static void RequestRun(Mode requested)
+    {
+        UnityEditor.SessionState.SetInt(SessionKey, (int)requested);
+        UnityEditor.EditorApplication.EnterPlaymode();
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void BootFromMenu()
+    {
+        int value = UnityEditor.SessionState.GetInt(SessionKey, 0);
+        if (value == 0) return;
+        UnityEditor.SessionState.SetInt(SessionKey, 0);
+
+        foreach (TractionPhysicsProbe probe in FindObjectsByType<TractionPhysicsProbe>(FindObjectsSortMode.None))
+        {
+            probe.enabled = false;
+        }
+        new GameObject("TractionObstacleTest (auto)").AddComponent<TractionObstacleTest>().mode = (Mode)value;
+    }
+#endif
+
+    private IEnumerator Start()
+    {
+        director = FindFirstObjectByType<TractionRaceDirector>();
+        bike = FindFirstObjectByType<TractionBikeController>();
+        if (director == null || bike == null)
+        {
+            Debug.LogWarning("[Obstacle] 레이스 디렉터나 바이크를 찾지 못했다. 끈다.");
+            enabled = false;
+            yield break;
+        }
+        balance = bike.GetComponent<TractionBikeBalance>();
+        body = bike.GetComponent<Rigidbody>();
+
+        // 레이스 디렉터가 스타트 라인 배치와 자동 탑승을 끝낼 때까지 기다린다.
+        yield return new WaitForSeconds(1.5f);
+        impact = bike.GetComponent<TractionDebrisImpact>();
+        if (impact == null) impact = bike.gameObject.AddComponent<TractionDebrisImpact>();
+
+        barrelMaterial = MakeMaterial(new Color(0.75f, 0.28f, 0.18f));
+        crateMaterial = MakeMaterial(new Color(0.72f, 0.55f, 0.32f));
+        logMaterial = MakeMaterial(new Color(0.42f, 0.30f, 0.20f));
+        plankMaterial = MakeMaterial(new Color(0.55f, 0.42f, 0.28f));
+
+        Rebuild();
+        Place(0f, 0f);
+        Debug.Log($"[Obstacle] 드럼통 {barrelsAt:0} · 상자 {cratesAt:0} · 통나무 {logsAt:0} · 시소 {seesawAt:0} m. {placeKey} = 다시 놓고 {startDistance:0} m에 세우기");
+        if (mode == Mode.Auto) StartCoroutine(AutoRuns());
+        else running = true;
+    }
+
+    private void Update()
+    {
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
+    }
+
+    private void FixedUpdate()
+    {
+        if (body == null || director == null) return;
+        if (placeRequested)
+        {
+            placeRequested = false;
+            Rebuild();
+            Place(0f, 0f);
+            return;
+        }
+        if (running) Measure();
+    }
+
+    // ---------- 놓기
+
+    private void Rebuild()
+    {
+        if (root != null) Destroy(root.gameObject);
+        root = new GameObject("Obstacles").transform;
+        piles.Clear();
+        plankMin = float.PositiveInfinity;
+        plankMax = float.NegativeInfinity;
+
+        BuildBarrels();
+        BuildCrates();
+        BuildLogs();
+        BuildSeesaw();
+        // 쌓아 둔 것이 놓는 순간의 작은 겹침 때문에 저절로 무너지지 않게 재워 둔다. 부딪히면 깨어난다.
+        foreach (Pile pile in piles)
+        {
+            foreach (Rigidbody debris in pile.Bodies) debris.Sleep();
+        }
+    }
+
+    private void Frame(float distance, out Vector3 center, out Vector3 forward, out Vector3 right)
+    {
+        forward = director.PointAtDistance(distance + 3f) - director.PointAtDistance(distance - 3f);
+        forward.y = 0f;
+        forward.Normalize();
+        right = Vector3.Cross(Vector3.up, forward);
+        center = director.PointAtDistance(distance);
+        center.y = GroundHeight(center);
+    }
+
+    private Pile NewPile(string name, float distance)
+    {
+        Pile pile = new Pile { Name = name, Distance = distance };
+        piles.Add(pile);
+        return pile;
+    }
+
+    // 세운 드럼통 피라미드: 5-4-3.
+    private void BuildBarrels()
+    {
+        const float radius = 0.29f, height = 0.88f;
+        Pile pile = NewPile("드럼통", barrelsAt);
+        Frame(barrelsAt, out Vector3 center, out _, out Vector3 right);
+        for (int row = 0; row < 3; row++)
+        {
+            int count = 5 - row;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = center + right * ((i - (count - 1) * 0.5f) * (radius * 2f + 0.02f)) + Vector3.up * (height * (row + 0.5f) + 0.005f * row);
+                pile.Bodies.Add(MakeCylinder("Barrel", p, Quaternion.identity, radius, height, barrelMass, barrelMaterial));
+            }
+        }
+    }
+
+    // 나무 상자 벽: 6칸 × 4단.
+    private void BuildCrates()
+    {
+        const float size = 0.5f;
+        Pile pile = NewPile("상자", cratesAt);
+        Frame(cratesAt, out Vector3 center, out Vector3 forward, out Vector3 right);
+        Quaternion rotation = Quaternion.LookRotation(forward, Vector3.up);
+        for (int row = 0; row < 4; row++)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                Vector3 p = center + right * ((i - 2.5f + (row % 2) * 0.25f) * (size + 0.01f)) + Vector3.up * ((row + 0.5f) * size + 0.004f * row);
+                GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.transform.SetPositionAndRotation(p, rotation);
+                go.transform.localScale = Vector3.one * size;
+                pile.Bodies.Add(MakeBody(go, "Crate", crateMass, crateMaterial));
+            }
+        }
+    }
+
+    // 길을 가로막고 누운 통나무: 3-2-1.
+    private void BuildLogs()
+    {
+        const float radius = 0.16f, length = 3.2f;
+        Pile pile = NewPile("통나무", logsAt);
+        Frame(logsAt, out Vector3 center, out Vector3 forward, out Vector3 right);
+        Quaternion rotation = Quaternion.FromToRotation(Vector3.up, right);
+        for (int row = 0; row < 3; row++)
+        {
+            int count = 3 - row;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = center + forward * ((i - (count - 1) * 0.5f) * (radius * 2f + 0.005f)) + Vector3.up * (radius + row * radius * 1.74f);
+                pile.Bodies.Add(MakeCylinder("Log", p, rotation, radius, length, logMass, logMaterial));
+            }
+        }
+    }
+
+    // 바퀴가 판을 누르는 힘은 따로 걸지 않는다 — WheelCollider가 밟은 물체에 힘을 돌려준다(끄고 켜서 비교: 꺼도 −8°까지 넘어갔다).
+    // 시소 다리: 가운데 경첩(HingeJoint). 무게중심을 조금 앞쪽(들어오는 쪽)에 둬서 늘 그쪽 끝이 내려가 있다.
+    private void BuildSeesaw()
+    {
+        Frame(seesawAt, out Vector3 center, out Vector3 forward, out _);
+        plankForward = forward;
+        Vector3 position = center + Vector3.up * pivotHeight;
+
+        GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = "SeesawPlank";
+        go.transform.SetParent(root, true);
+        go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(forward, Vector3.up));
+        go.transform.localScale = new Vector3(plankWidth, plankThickness, plankLength);
+        go.GetComponent<MeshRenderer>().sharedMaterial = plankMaterial;
+        // 앞에서 밀려온 통나무가 판과 바이크 사이에 끼어 고꾸라졌다(두 번째 시험 100 km/h). 판은 물체와 부딪히지 않는다.
+        go.GetComponent<Collider>().excludeLayers = 1 << TractionDebrisImpact.DebrisLayer;
+
+        plank = go.AddComponent<Rigidbody>();
+        plank.mass = plankMass;
+        plank.angularDamping = 0.8f;
+        plank.interpolation = RigidbodyInterpolation.Interpolate;
+        plank.automaticCenterOfMass = false;
+        plank.centerOfMass = new Vector3(0f, 0f, -0.35f);
+
+        HingeJoint hinge = go.AddComponent<HingeJoint>();
+        hinge.anchor = Vector3.zero;
+        hinge.axis = Vector3.right;
+        float tilt = Mathf.Asin(Mathf.Clamp01(pivotHeight / (plankLength * 0.5f))) * Mathf.Rad2Deg;
+        hinge.limits = new JointLimits { min = -tilt, max = tilt };
+        hinge.useLimits = true;
+
+        // 받침대(보이기만 한다).
+        GameObject stand = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        Destroy(stand.GetComponent<Collider>());
+        stand.transform.SetParent(root, true);
+        stand.transform.SetPositionAndRotation(center + Vector3.up * (pivotHeight * 0.45f), go.transform.rotation);
+        stand.transform.localScale = new Vector3(plankWidth, pivotHeight * 0.9f, 0.3f);
+        stand.GetComponent<MeshRenderer>().sharedMaterial = logMaterial;
+    }
+
+    private Rigidbody MakeCylinder(string name, Vector3 position, Quaternion rotation, float radius, float height, float mass, Material material)
+    {
+        GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        // 기본 원기둥의 콜라이더는 캡슐이라 세워 놓으면 둥근 바닥으로 쓰러진다. 볼록 메시로 바꾼다.
+        Destroy(go.GetComponent<Collider>());
+        MeshCollider collider = go.AddComponent<MeshCollider>();
+        collider.sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
+        collider.convex = true;
+        go.transform.SetPositionAndRotation(position, rotation);
+        go.transform.localScale = new Vector3(radius * 2f, height * 0.5f, radius * 2f);
+        return MakeBody(go, name, mass, material);
+    }
+
+    private Rigidbody MakeBody(GameObject go, string name, float mass, Material material)
+    {
+        go.name = name;
+        go.layer = TractionDebrisImpact.DebrisLayer;
+        go.transform.SetParent(root, true);
+        go.GetComponent<MeshRenderer>().sharedMaterial = material;
+        Rigidbody debris = go.AddComponent<Rigidbody>();
+        debris.mass = mass;
+        debris.interpolation = RigidbodyInterpolation.Interpolate;
+        debris.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        // 겹쳐 놓인 물체를 떼어 낼 때 폭발하듯 튀지 않게 한다.
+        debris.maxDepenetrationVelocity = 4f;
+        return debris;
+    }
+
+    private static Material MakeMaterial(Color color)
+    {
+        Material material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        material.SetColor("_BaseColor", color);
+        material.SetFloat("_Smoothness", 0.1f);
+        return material;
+    }
+
+    private static float GroundHeight(Vector3 point)
+    {
+        float best = float.NegativeInfinity;
+        foreach (RaycastHit hit in Physics.RaycastAll(point + Vector3.up * 100f, Vector3.down, 300f))
+        {
+            if (hit.collider is TerrainCollider || hit.collider.TryGetComponent(out TractionRoadSurface _)) best = Mathf.Max(best, hit.point.y);
+        }
+        return float.IsNegativeInfinity(best) ? point.y : best;
+    }
+
+    private void Place(float speed, float offset)
+    {
+        Frame(startDistance, out Vector3 center, out Vector3 forward, out Vector3 right);
+        Vector3 position = center + right * offset + Vector3.up * 0.62f;
+        Quaternion rotation = Quaternion.LookRotation(forward, Vector3.up);
+        body.linearVelocity = forward * speed;
+        body.angularVelocity = Vector3.zero;
+        body.position = position;
+        body.rotation = rotation;
+        // 앞선 시험에서 헛돌던 바퀴 회전이 남아 있으면 세우자마자 튀어 나간다(첫 시험: 75 km/h로 세웠는데 101 km/h로 진입).
+        bike.FrontWheel.rotationSpeed = speed / bike.FrontWheel.radius * Mathf.Rad2Deg;
+        bike.RearWheel.rotationSpeed = speed / bike.RearWheel.radius * Mathf.Rad2Deg;
+        bike.transform.SetPositionAndRotation(position, rotation);
+    }
+
+    // ---------- 재기
+
+    private float Along(Vector3 forward) => Vector3.Dot(body.linearVelocity, forward);
+
+    private void Measure()
+    {
+        float here = director.DistanceAlongTrack;
+        foreach (Pile pile in piles)
+        {
+            if (pile.Reported) continue;
+            Frame(pile.Distance, out _, out Vector3 forward, out _);
+            float speed = Along(forward);
+            if (!pile.Entered)
+            {
+                if (here < pile.Distance - 3f || here > pile.Distance + 5f) continue;
+                pile.Entered = true;
+                pile.EntryTime = Time.fixedTime;
+                pile.EntrySpeed = pile.MinSpeed = speed;
+                impact.ImpulseSum = 0f;
+            }
+
+            pile.MinSpeed = Mathf.Min(pile.MinSpeed, speed);
+            float momentum = 0f;
+            foreach (Rigidbody debris in pile.Bodies) momentum += debris.mass * Vector3.Dot(debris.linearVelocity, forward);
+            pile.PeakMomentum = Mathf.Max(pile.PeakMomentum, momentum);
+
+            if (here > pile.Distance + 8f || Time.fixedTime - pile.EntryTime > 2.5f) ReportPile(pile);
+        }
+
+        if (plank != null)
+        {
+            float tilt = Mathf.Asin(Mathf.Clamp(plank.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            // 올라타기 전(내려와 있던 쪽)과 가운데를 넘은 뒤를 따로 잰다.
+            if (here < seesawAt) plankMax = Mathf.Max(plankMax, tilt);
+            else plankMin = Mathf.Min(plankMin, tilt);
+        }
+    }
+
+    private void ReportPile(Pile pile)
+    {
+        pile.Reported = true;
+        int moved = 0;
+        float movedMass = 0f;
+        foreach (Rigidbody debris in pile.Bodies)
+        {
+            if (debris.linearVelocity.sqrMagnitude < 0.04f && debris.IsSleeping()) continue;
+            moved++;
+            movedMass += debris.mass;
+        }
+        float loss = pile.EntrySpeed > 1f ? (pile.EntrySpeed - pile.MinSpeed) / pile.EntrySpeed * 100f : 0f;
+        Report($"{pile.Name}: {pile.EntrySpeed * 3.6f:0} → {pile.MinSpeed * 3.6f:0} km/h (−{loss:0}%), 움직인 것 {moved}/{pile.Bodies.Count}개 {movedMass:0} kg, " +
+               $"운동량 — 바이크가 잃은 {body.mass * (pile.EntrySpeed - pile.MinSpeed):0} / 물체가 얻은 최대 {pile.PeakMomentum:0} N·s");
+        lastLoss = loss;
+    }
+
+    private float lastLoss;
+
+    // ---------- 자동 시험
+
+    private IEnumerator AutoRuns()
+    {
+        TractionCrashSequence crash = director.GetComponent<TractionCrashSequence>();
+        if (crash != null) crash.enabled = false;
+        bike.AutopilotActive = true;
+
+        float[] speeds = { 60f, 60f, 75f, 75f, 75f, 90f, 90f, 90f, 100f, 100f };
+        float[] offsets = { 0f, 0.4f, 0f, -0.4f, 0.8f, 0f, 0.4f, -0.8f, 0f, 0.6f };
+        int passed = 0;
+        List<float> losses = new List<float>();
+        for (int run = 0; run < speeds.Length; run++)
+        {
+            Rebuild();
+            Place(speeds[run] / 3.6f, offsets[run]);
+            running = true;
+            Report($"[{run + 1}] {speeds[run]:0} km/h, 좌우 {offsets[run]:+0.0;-0.0;0.0} m");
+            float began = Time.time, maxLean = 0f, maxPitch = 0f, air = 0f, maxSide = 0f;
+            string result = "시간 초과";
+            while (Time.time - began < 14f)
+            {
+                yield return new WaitForFixedUpdate();
+                Steer(speeds[run] / 3.6f, offsets[run], out float side);
+                maxSide = Mathf.Max(maxSide, Mathf.Abs(side - offsets[run]));
+                maxLean = Mathf.Max(maxLean, Mathf.Abs(balance.LeanAngle));
+                maxPitch = Mathf.Max(maxPitch, Mathf.Abs(Mathf.Asin(Mathf.Clamp(bike.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg));
+                if (!bike.IsGrounded) air += Time.fixedDeltaTime;
+                if (balance.HasGivenUp) { result = $"넘어짐 @ {director.DistanceAlongTrack:0} m"; break; }
+                if (director.DistanceAlongTrack > endDistance && director.DistanceAlongTrack < endDistance + 40f) { result = "통과"; break; }
+            }
+            foreach (Pile pile in piles) if (pile.Entered && !pile.Reported) ReportPile(pile);
+            foreach (Pile pile in piles) if (pile.Entered && pile.EntrySpeed > 1f) losses.Add((pile.EntrySpeed - pile.MinSpeed) / pile.EntrySpeed * 100f);
+            if (result == "통과") passed++;
+            Report($"[{run + 1}] {result} — {Time.time - began:0.0}초, 최대 린 {maxLean:0}°, 최대 피치 {maxPitch:0}°, 옆으로 {maxSide:0.0} m, 체공 {air:0.00}초, " +
+                   $"시소 올라탈 때 {plankMax:0.0}° → 넘은 뒤 {plankMin:0.0}°");
+            running = false;
+        }
+        float sum = 0f, worst = 0f;
+        foreach (float loss in losses) { sum += loss; worst = Mathf.Max(worst, loss); }
+        Report($"끝: {passed}/{speeds.Length} 통과, 속도 손실 평균 {(losses.Count > 0 ? sum / losses.Count : 0f):0}%·최대 {worst:0}%");
+        bike.AutopilotActive = false;
+#if UNITY_EDITOR
+        if (Application.isBatchMode) UnityEditor.EditorApplication.Exit(0);
+#endif
+    }
+
+    // 중심선에서 offset만큼 떨어진 직선을 따라간다(위치·옆 속도 PD).
+    private void Steer(float targetSpeed, float offset, out float side)
+    {
+        Frame(director.DistanceAlongTrack, out Vector3 center, out _, out Vector3 right);
+        side = Vector3.Dot(body.position - center, right);
+        float speed = Mathf.Max(2f, bike.ForwardSpeed);
+        float wanted = Mathf.Clamp(-1.2f * (side - offset) - 2f * Vector3.Dot(body.linearVelocity, right), -5f, 5f);
+        float steer = Mathf.Atan(wanted * bike.Wheelbase / (speed * speed)) * Mathf.Rad2Deg;
+        bike.AutopilotSteer = Mathf.Clamp(steer / Mathf.Max(0.2f, bike.SteerLimit), -1f, 1f);
+        bike.AutopilotThrottle = Mathf.Clamp01((targetSpeed - bike.ForwardSpeed) * 0.5f);
+        bike.AutopilotBrake = 0f;
+    }
+
+    private void Report(string line)
+    {
+        Debug.Log("[Obstacle] " + line);
+        message = line;
+        messageUntil = Time.time + 3f;
+#if UNITY_EDITOR
+        string folder = Path.Combine(Application.dataPath, "..", "Logs");
+        Directory.CreateDirectory(folder);
+        File.AppendAllText(Path.Combine(folder, "ObstacleTest.txt"), $"{System.DateTime.Now:MM-dd HH:mm:ss} {line}\n");
+#endif
+    }
+
+    private void OnGUI()
+    {
+        if (Time.time > messageUntil) return;
+        if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 20, alignment = TextAnchor.MiddleCenter };
+        GUI.Label(new Rect(0f, Screen.height * 0.12f, Screen.width, 60f), message, style);
+    }
+}
