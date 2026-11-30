@@ -81,6 +81,23 @@ public static class TractionLapTestMenu
         TractionObstacleTest.RequestRun(mode);
     }
 
+    // 추가 생성(19일차): 산사태 다운힐 2단계 — 끊긴 길을 벽을 타고 건너기(TractionGapTest). Auto는 속도를 바꿔 10번 지나가고 Logs/GapTest.txt에 남긴다.
+    [MenuItem("Tools/Traction/Try Gap")]
+    public static void TryGap() => RunGapTest(TractionGapTest.Mode.Manual);
+
+    [MenuItem("Tools/Traction/Try Gap (Auto)")]
+    public static void TryGapAuto() => RunGapTest(TractionGapTest.Mode.Auto);
+
+    private static void RunGapTest(TractionGapTest.Mode mode)
+    {
+        if (EditorApplication.isPlaying)
+        {
+            EditorUtility.DisplayDialog("Try Gap", "Play를 끈 상태에서 실행할 것.", "확인");
+            return;
+        }
+        TractionGapTest.RequestRun(mode);
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]

@@ -186,6 +186,11 @@ public class TractionBikeController : MonoBehaviour
     public WheelCollider RearWheel => rearWheel;
     // Surfaced for the debug overlay. Both of these decide how far the bike is asked to lean, so
     // when a small steering input demands a huge lean, these are the two numbers to read first.
+    // 추가 생성(19일차): 조향 보조. 구간을 아는 쪽(TractionGapTest 등)이 −1~1의 조향과 섞는 비율을 넣는다. 힘은 더하지 않고 핸들만 돕는다.
+    public float AssistSteer { get; set; }
+    public float AssistWeight { get; set; }
+    public float SteerLimitFor(float direction) => SteerLimitAtCurrentSpeed(direction);
+
     public float SteerLimit => SteerLimitAtCurrentSpeed(steerInput); // 수정(19일차): 기운 면에서는 좌우 한계가 다르다.
     // 추가 생성: F3 오버레이가 게이지를 그리기 위해 읽는다.
     public float DriftCharge => driftCharge;
@@ -392,7 +397,9 @@ public class TractionBikeController : MonoBehaviour
     {
         // Lerp rather than snap: an instant steering angle change at speed spikes the front tyre's
         // slip angle for one physics step, which reads as the bike suddenly snapping sideways.
-        float targetAngle = steerInput * SteerLimitAtCurrentSpeed(steerInput);
+        // 수정(19일차): 연출 구간(벽 타기)의 조향 보조. 무게가 0이면 예전과 같다.
+        float input = Mathf.Lerp(steerInput, AssistSteer, AssistWeight);
+        float targetAngle = input * SteerLimitAtCurrentSpeed(input);
         currentSteerAngle = Mathf.Lerp(currentSteerAngle, targetAngle, steerSmoothing * Time.fixedDeltaTime);
         frontWheel.steerAngle = currentSteerAngle;
     }
