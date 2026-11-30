@@ -143,7 +143,8 @@ public class TractionBridgeTest : MonoBehaviour
     }
 
     // 다른 장면에 있을 때 이 장면의 규칙이 걸리지 않게 하는 범위.
-    private bool Near => Mathf.Abs(side) < 12f && s > -5f && s < total + 5f;
+    // 높이도 본다 — 길이 위아래로 겹쳤을 때 다리의 보조가 8 m 위 길의 바이크를 끌어당겨 떨어뜨렸다.
+    private bool Near => Mathf.Abs(above) < 6f && Mathf.Abs(side) < 12f && s > -5f && s < total + 5f;
 
     private IEnumerator Start()
     {

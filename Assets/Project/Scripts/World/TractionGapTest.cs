@@ -19,10 +19,10 @@ public class TractionGapTest : MonoBehaviour
     [Header("길(m)")]
     [SerializeField] private Vector2 startXZ = new Vector2(-150f, 45f);
     [SerializeField] private float runUp = 95f;
-    [SerializeField] private float turnRadius = 26f;
+    [SerializeField] private float turnRadius = 30f;
     [SerializeField] private float entryLength = 18f;
     [SerializeField] private float turnLength = 52f;
-    [SerializeField] private float exitLength = 28f;
+    [SerializeField] private float exitLength = 60f; // 28 m에서는 벽에서 초속 4 m로 급히 내려와 바닥에서 튀었다
     [SerializeField] private float runOut = 75f;
     [SerializeField] private float height = 10f;
 
@@ -429,8 +429,8 @@ public class TractionGapTest : MonoBehaviour
 
         // 뒤쪽 12번은 사람이 키보드로 타는 흉내다(키는 −1·0·1뿐). 1 = 휘는 동안 왼쪽 키를 계속 누름, 2 = 아무 키도 안 누름,
         // 3 = 왼쪽 키를 0.3초 누르고 0.3초 떼기, 4 = 벽에 붙어 있는 동안 오른쪽(위) 키를 누름.
-        float[] speeds = { 45f, 55f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f, 70f, 85f, 100f, 70f, 85f, 100f, 70f, 85f, 100f, 70f, 85f, 100f };
-        int[] styles = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4 };
+        float[] speeds = { 95f, 102f, 108f, 95f, 102f, 108f, 45f, 55f, 65f, 70f, 75f, 80f, 85f, 90f, 95f, 100f, 70f, 85f, 100f, 70f, 85f, 100f, 70f, 85f, 100f, 70f, 85f, 100f };
+        int[] styles = { 2, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4 };
         string[] names = { "", " 왼쪽 계속", " 손 놓음", " 왼쪽 톡톡", " 벽에서 오른쪽" };
         int passed = 0;
         for (int run = 0; run < speeds.Length; run++)
@@ -504,7 +504,7 @@ public class TractionGapTest : MonoBehaviour
         bool onWall = s >= runUp + entryLength * 0.35f && s <= gapEnd + 2f;
         float goal = onWall ? AcrossFor(Mathf.Clamp(Mathf.Clamp(natural, 62f, 78f) + slopeShift, gapSlope + 6f, 86f)) : 0f;
 
-        float error = Mathf.Clamp(goal - across, -4f, 4f);
+        float error = Mathf.Clamp(goal - across, onWall ? -4f : -2.8f, 4f);
         integral = Mathf.Clamp(integral + error * 1.5f * Time.fixedDeltaTime, -4f, 4f);
         if (!onWall) integral = Mathf.MoveTowards(integral, 0f, 8f * Time.fixedDeltaTime);
         float outward = Mathf.Clamp(3f * error - 2.8f * acrossRate + integral, -9f, 9f);
@@ -522,7 +522,7 @@ public class TractionGapTest : MonoBehaviour
     {
         bool active = !autoFollowing && above > -1f && s > runUp - 2f && s < wallEnd;
         // 끼워 넣었을 때는 다른 장면의 보조를 지우지 않도록, 켰던 것만 끈다.
-        active &= !embedded || Mathf.Abs(above) < 14f && (body.position - points[nearest]).sqrMagnitude < 25f * 25f;
+        active &= !embedded || above > -2f && above < 14f && (body.position - points[nearest]).sqrMagnitude < 25f * 25f;
         if (!active && embedded && !assisting) return;
         assisting = active || bike.AssistWeight > 0.001f;
         if (!active)
@@ -580,7 +580,7 @@ public class TractionGapTest : MonoBehaviour
         float speed = body.linearVelocity.magnitude;
         if (slope * Mathf.Rad2Deg < 15f)
         {
-            string where = s < gapStart ? $"끊긴 길까지 {gapStart - s:0} m" : "건넜다";
+            string where = s < gapStart ? $"끊긴 길까지 {gapStart - s:0} m   A·D를 놓고 W만" : "건넜다";
             GUI.Label(area, $"{where}   지금 {speed * 3.6f:0} km/h", style);
             return;
         }

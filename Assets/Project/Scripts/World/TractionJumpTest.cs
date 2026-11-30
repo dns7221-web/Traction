@@ -25,10 +25,10 @@ public class TractionJumpTest : MonoBehaviour
     [SerializeField] private float gap = 22f;
     [SerializeField] private float landingRise = 0.6f;
     [SerializeField] private float landingAngle = 10f;
-    [SerializeField] private float landingLength = 60f;
+    [SerializeField] private float landingLength = 95f; // 사용자가 132 km/h로 89 m를 날아 60 m 착지면을 지나쳤다
     [SerializeField] private float runOut = 60f;
     [SerializeField] private float width = 8f;
-    [SerializeField] private float height = 18f;
+    [SerializeField] private float height = 26f; // 착지면이 내려가는 깊이(95 m × tan 10° ≈ 17 m)보다 깊어야 한다
 
     [Header("연출")]
     [Tooltip("공중에 있는 동안의 배속(직접 탈 때만). 1이면 슬로모션 없음.")]
@@ -50,10 +50,11 @@ public class TractionJumpTest : MonoBehaviour
     private bool placeRequested;
     private float fallenAt = -1f;
 
-    private bool flying, flown;
+    private bool flying, flown, slowing;
     private Vector3 takeoffPoint, takeoffVelocity;
     private float takeoffTime, predictedTime, predictedDistance, actualTime, actualDistance, offsetY, worstGap;
-    private string result = "";
+    private string result = "", pendingReport = "";
+    private float reportAt, scaleTarget = 1f;
     private LineRenderer predictedLine, actualLine;
     private readonly List<Vector3> actual = new List<Vector3>();
 
@@ -99,8 +100,8 @@ public class TractionJumpTest : MonoBehaviour
 
     public void ResetPieces()
     {
-        if (flying && mode == Mode.Manual) Time.timeScale = 1f;
-        flying = flown = false;
+        if (slowing) Time.timeScale = 1f;
+        flying = flown = slowing = false;
     }
 
     private IEnumerator Start()
@@ -135,7 +136,7 @@ public class TractionJumpTest : MonoBehaviour
     private void OnDestroy()
     {
         if (director != null) director.Respawned -= OnRespawned;
-        if (mode == Mode.Manual && flying) Time.timeScale = 1f;
+        if (slowing) Time.timeScale = 1f;
     }
 
     private void OnRespawned() => placeRequested = true;
@@ -258,8 +259,8 @@ public class TractionJumpTest : MonoBehaviour
         bike.FrontWheel.rotationSpeed = speed / bike.FrontWheel.radius * Mathf.Rad2Deg;
         bike.RearWheel.rotationSpeed = speed / bike.RearWheel.radius * Mathf.Rad2Deg;
         bike.transform.SetPositionAndRotation(position, rotation);
-        if (flying && mode == Mode.Manual) Time.timeScale = 1f;
-        flying = flown = false;
+        if (slowing) Time.timeScale = 1f;
+        flying = flown = slowing = false;
         fallenAt = -1f;
         Locate();
     }
@@ -268,6 +269,18 @@ public class TractionJumpTest : MonoBehaviour
     {
         Keyboard keyboard = Keyboard.current;
         if (!embedded && keyboard != null && keyboard[placeKey].wasPressedThisFrame) placeRequested = true;
+
+        // 배속을 한 번에 바꾸면(0.45 → 1) 착지 순간 화면이 튀어 렉처럼 보인다. 0.4초쯤에 걸쳐 바꾼다.
+        if (mode == Mode.Manual && slowing)
+        {
+            Time.timeScale = Mathf.MoveTowards(Time.timeScale, scaleTarget, Time.unscaledDeltaTime * 1.4f);
+            if (!flying && Time.timeScale >= 0.999f) slowing = false;
+        }
+        if (pendingReport.Length > 0 && Time.unscaledTime > reportAt)
+        {
+            Report(pendingReport);
+            pendingReport = "";
+        }
     }
 
     private void Locate()
@@ -303,6 +316,7 @@ public class TractionJumpTest : MonoBehaviour
     private void TakeOff()
     {
         flying = true;
+        slowing = mode == Mode.Manual;
         takeoffPoint = body.worldCenterOfMass;
         takeoffVelocity = body.linearVelocity;
         takeoffTime = Time.fixedTime;
@@ -326,7 +340,7 @@ public class TractionJumpTest : MonoBehaviour
         predictedLine.positionCount = points.Count;
         predictedLine.SetPositions(points.ToArray());
         result = "";
-        if (mode == Mode.Manual) Time.timeScale = airTimeScale;
+        scaleTarget = airTimeScale;
     }
 
     private void Fly()
@@ -337,8 +351,7 @@ public class TractionJumpTest : MonoBehaviour
         actualLine.positionCount = actual.Count;
         actualLine.SetPosition(actual.Count - 1, p);
         worstGap = Mathf.Max(worstGap, Vector3.Distance(p, PredictedAt(t)));
-        // 착지 직전에 배속을 되돌려 착지 충격은 제 속도로 보이게 한다.
-        if (mode == Mode.Manual && t > predictedTime - 0.12f) Time.timeScale = 1f;
+        if (t > predictedTime - 0.15f) scaleTarget = 1f;
 
         bool landed = t > 0.15f && bike.IsGrounded;
         if (!landed && above > -height) return;
@@ -346,10 +359,12 @@ public class TractionJumpTest : MonoBehaviour
         flown = true;
         actualTime = t;
         actualDistance = Vector3.Dot(p - takeoffPoint, forward);
-        if (mode == Mode.Manual) Time.timeScale = 1f;
+        scaleTarget = 1f;
         result = $"이륙 {takeoffVelocity.magnitude * 3.6f:0} km/h   체공 예측 {predictedTime:0.00} / 실제 {actualTime:0.00}초   " +
                  $"거리 예측 {predictedDistance:0.0} / 실제 {actualDistance:0.0} m   궤적 차이 최대 {worstGap:0.00} m";
-        Report(result);
+        // 파일 쓰기와 로그는 착지 순간에 하면 화면이 끊기므로 조금 뒤에 남긴다.
+        pendingReport = result;
+        reportAt = Time.unscaledTime + 1.5f;
     }
 
     // ---------- 자동 시험

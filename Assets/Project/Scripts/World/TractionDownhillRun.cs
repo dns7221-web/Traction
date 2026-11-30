@@ -18,7 +18,7 @@ public class TractionDownhillRun : MonoBehaviour
     [SerializeField] private Vector3 top = new Vector3(-150f, 66f, 45f);
     [SerializeField] private float connectorLength = 60f;
     [SerializeField] private float connectorDrop = 4f;
-    [SerializeField] private float roadWidth = 12f;
+    [SerializeField] private float roadWidth = 16f;
     [Tooltip("벽·다리 밖의 길에서 가운데로 돌아오는 조향을 섞는 비율. 벽과 다리는 그 장면이 따로 돕는다. 힘은 더하지 않는다.")]
     [SerializeField, Range(0f, 1f)] private float steerAssist = 0.8f;
     [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
@@ -94,8 +94,9 @@ public class TractionDownhillRun : MonoBehaviour
         TractionObstacleTest obstacles = Child<TractionObstacleTest>("Obstacles");
         obstacles.Embed(at + forward * 10f, forward);
         AddSection("물체 돌파", at + forward * 4f, forward, at.y, obstacles.ResetPieces);
-        Road(at, forward, 180f, 0f, 18f);
-        at += forward * 180f;
+        // 시소가 점프대가 되어 20~30 m를 날아가므로 뒤에 착지할 평지를 넉넉히 둔다(180 m일 때 꺾이는 곳에 떨어져 8번 중 7번 실패).
+        Road(at, forward, 235f, 0f, 18f);
+        at += forward * 235f;
         yield return null;
 
         // 2) 끊긴 길 벽 타기
