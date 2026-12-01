@@ -100,8 +100,9 @@ public class TractionObstacleTest : MonoBehaviour
         embedOrigin = origin;
         embedForward = forward;
         barrelsAt = 45f;
-        cratesAt = 73f;
-        logsAt = 103f;
+        // 통나무에 들린 앞바퀴가 시소 전에 내려앉을 거리를 둔다(시소 앞끝까지 29 → 44 m).
+        cratesAt = 66f;
+        logsAt = 88f;
         seesawAt = 140f;
         plankWidth = 5.5f; // 공중 길에서는 옆으로 밀리면 떨어지므로 넓힌다.
     }

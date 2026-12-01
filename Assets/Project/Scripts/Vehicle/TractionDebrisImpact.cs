@@ -31,6 +31,7 @@ public class TractionDebrisImpact : MonoBehaviour
 
     private Rigidbody body;
     private TractionBikeBalance balance;
+    private WheelCollider frontWheel;
     private Vector3 preAngular;
     private Vector3 preVelocity;
     private bool hasPre;
@@ -45,6 +46,8 @@ public class TractionDebrisImpact : MonoBehaviour
         balance = GetComponent<TractionBikeBalance>();
         TractionBikeController controller = GetComponent<TractionBikeController>();
 
+        frontWheel = controller.FrontWheel;
+
         int mask = 1 << DebrisLayer;
         controller.FrontWheel.excludeLayers |= mask;
         controller.RearWheel.excludeLayers |= mask;
@@ -57,7 +60,9 @@ public class TractionDebrisImpact : MonoBehaviour
         // 앞바퀴 앞면에서 차체까지, 바퀴 아래쪽에서 헤드라이트 높이까지. 치수는 앞바퀴 위치와 반지름에서 잡는다.
         Vector3 wheel = transform.InverseTransformPoint(controller.FrontWheel.transform.position);
         float radius = controller.FrontWheel.radius;
-        float bottom = wheel.y - radius * 0.7f, top = wheel.y + radius + 0.45f;
+        // 수정(20일차): 아래끝을 바닥 밑까지 내린다(물체하고만 부딪히므로 바닥에는 걸리지 않는다). 바닥에서 10 cm 떠 있었더니 앞이 조금만 들려도
+        // 통나무가 날 밑으로 들어와 차체를 떠받쳤다.
+        float bottom = wheel.y - radius - 0.25f, top = wheel.y + radius + 0.45f;
         float front = wheel.z + radius + 0.08f;
         const float halfWidth = 0.36f, thickness = 0.1f;
         float sideLength = halfWidth / Mathf.Sin(wedgeAngle * Mathf.Deg2Rad);
@@ -110,6 +115,9 @@ public class TractionDebrisImpact : MonoBehaviour
         float pitch = Mathf.Asin(Mathf.Clamp(Vector3.Dot(forward, up), -1f, 1f)) * Mathf.Rad2Deg; // +면 앞이 들림
         bool returning = Mathf.Abs(pitch) > levelPitch && pitchDelta * pitch > 0f;
         if (!returning) angular -= right * (pitchDelta * pitchGuard);
+        // 앞바퀴가 이미 떴으면 더 들리는 회전 자체를 없앤다. 남은 회전에 뒷바퀴 구동이 더해져 들린 채로 시소까지 갔다.
+        float pitchRate = Vector3.Dot(angular, right);
+        if (pitch > levelPitch && pitchRate < 0f && !frontWheel.isGrounded) angular -= right * pitchRate;
         body.angularVelocity = angular;
 
         // 옆으로 밀리거나 위로 튀는 속도 변화만 줄인다. 앞뒤(진행 방향) 변화는 운동량 그대로 남긴다.

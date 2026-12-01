@@ -414,11 +414,14 @@ public class TractionJumpTest : MonoBehaviour
 
     private static void Report(string line)
     {
-        Debug.Log("[Jump] " + line);
+        // 직접 탈 때는 화면이 끊기지 않게 한다. 결과를 적는 순간 점프 착지에서 307 ms, 골인에서 79 ms가 튀었다(12-01 렉 미터 기록).
+        Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[Jump] " + line);
 #if UNITY_EDITOR
         string folder = Path.Combine(Application.dataPath, "..", "Logs");
         Directory.CreateDirectory(folder);
-        File.AppendAllText(Path.Combine(folder, "JumpTest.txt"), $"{System.DateTime.Now:MM-dd HH:mm:ss} {line}\n");
+        string file = Path.Combine(folder, "JumpTest.txt"), text = $"{System.DateTime.Now:MM-dd HH:mm:ss} {line}\n";
+        if (Application.isBatchMode) File.AppendAllText(file, text);
+        else System.Threading.Tasks.Task.Run(() => File.AppendAllText(file, text));
 #endif
     }
 
