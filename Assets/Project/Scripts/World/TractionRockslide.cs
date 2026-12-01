@@ -1,0 +1,340 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+
+// 추가 생성(20일차): 다운힐에서 뒤를 쫓아오는 산사태.
+//
+// 두 겹으로 나눈다.
+//   1) 앞선(front): 길을 따라 잰 거리 하나. 바이크가 앞선에 잡히면 휩쓸린 것이다. 속도는 정해진 규칙으로만 바뀌어 공평하고 시험하기 쉽다.
+//   2) 바위: 진짜 Rigidbody. 앞선 바로 뒤를 따라 굴러오게 가속도만 주고, 구르고 튀고 물체를 쓸어 가고 끊긴 길에서 떨어지는 것은
+//      물리에 맡긴다. 떨어지거나 뒤처진 바위는 앞선 뒤의 바닥이 있는 곳에 다시 떨어뜨린다.
+//
+// 바위는 바이크와 부딪히지 않는다 — 잡히고 안 잡히고를 튕김 운에 맡기지 않는다. 출렁다리 판자·무너지는 판과도 부딪히지 않는다(몇 톤짜리가
+// 올라타면 줄이 버티지 못하고, 그 구간의 붕괴는 다리가 따로 맡는다).
+public class TractionRockslide : MonoBehaviour
+{
+    private const int BridgePieceLayer = 11;
+
+    [Header("쫓아오는 속도")]
+    [SerializeField] private float startGap = 40f;
+    [Tooltip("바이크가 움직이기 시작하고 이만큼(초) 뒤에 무너지기 시작한다.")]
+    [SerializeField] private float delay = 1f;
+    [SerializeField] private float baseSpeed = 22f;
+    [Tooltip("이보다 멀어지면 바이크와 같은 속도로 따라붙는다. 빨리 달려도 긴장이 끊기지 않게.")]
+    [SerializeField] private float farGap = 26f;
+    [Tooltip("이보다 가까우면 바이크보다 조금 느려진다. 한 번 삐끗해도 달리면 벗어날 수 있게.")]
+    [SerializeField] private float nearGap = 10f;
+    [Tooltip("가까워도 이보다 느려지지는 않는다. 멈추면 잡힌다.")]
+    [SerializeField] private float minSpeed = 15f;
+    [Tooltip("출렁다리·무너지는 길에서는 이만큼만 빨리 온다(다리 붕괴가 따로 쫓아온다).")]
+    [SerializeField, Range(0f, 1f)] private float bridgeScale = 0.75f;
+
+    [Header("바위")]
+    [SerializeField] private int rockCount = 16;
+    [SerializeField] private Vector2 radius = new Vector2(0.5f, 1.4f);
+    [SerializeField] private float density = 450f;
+    [SerializeField] private float depth = 16f;
+    [SerializeField] private float spread = 6f;
+
+    private sealed class Rock
+    {
+        public Rigidbody Body;
+        public float Radius, Lag, Side, NextTry;
+        public int Node;
+        public bool Parked;
+    }
+
+    private readonly List<Rock> rocks = new List<Rock>();
+    private List<Vector3> path;
+    private float[] distance;
+    private Vector3[] tangent;
+    private TractionBikeController bike;
+    private Rigidbody body;
+    private ParticleSystem dust;
+    private Material rockMaterial, dustMaterial;
+    private Texture2D dustTexture;
+    private Camera mirror;
+    private GUIStyle style;
+    private int slowFrom, slowTo;
+    private bool active, rolling, stopped, showView;
+    private float front, speed, waited;
+
+    // 바이크가 지금 있는 길 번호. 다운힐이 매 스텝 넣는다.
+    public int BikeNode { get; set; }
+    public float Gap { get; private set; }
+    public float SmallestGap { get; private set; }
+    public bool Caught { get; private set; }
+
+    public void Setup(List<Vector3> centerline, TractionBikeController target, int bridgeFrom, int bridgeTo, bool view)
+    {
+        path = centerline;
+        bike = target;
+        body = bike.GetComponent<Rigidbody>();
+        slowFrom = bridgeFrom;
+        slowTo = bridgeTo;
+        showView = view;
+
+        distance = new float[path.Count];
+        tangent = new Vector3[path.Count];
+        for (int i = 0; i < path.Count; i++)
+        {
+            if (i > 0) distance[i] = distance[i - 1] + Vector3.Distance(path[i], path[i - 1]);
+            Vector3 t = path[Mathf.Min(path.Count - 1, i + 1)] - path[Mathf.Max(0, i - 1)];
+            t.y = 0f;
+            tangent[i] = t.sqrMagnitude > 1e-4f ? t.normalized : (i > 0 ? tangent[i - 1] : Vector3.right);
+        }
+        BuildRocks();
+        if (!showView) return;
+        BuildDust();
+        BuildMirror();
+    }
+
+    // 지금 선 자리 뒤에서 다시 시작한다.
+    public void Begin(int node)
+    {
+        BikeNode = node;
+        front = Mathf.Max(0f, distance[node] - startGap);
+        Gap = SmallestGap = distance[node] - front;
+        speed = waited = 0f;
+        rolling = stopped = Caught = false;
+        active = true;
+        foreach (Rock rock in rocks) Park(rock, Random.value * 0.4f);
+        if (dust != null) dust.Clear();
+    }
+
+    public void Finish() => stopped = true;
+
+    private void OnDestroy()
+    {
+        if (rockMaterial != null) Destroy(rockMaterial);
+        if (dustMaterial != null) Destroy(dustMaterial);
+        if (dustTexture != null) Destroy(dustTexture);
+    }
+
+    // ---------- 만들기
+
+    private void BuildRocks()
+    {
+        rockMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        rockMaterial.SetColor("_BaseColor", new Color(0.36f, 0.31f, 0.27f));
+        rockMaterial.SetFloat("_Smoothness", 0.05f);
+        Collider[] bikeColliders = bike.GetComponentsInChildren<Collider>();
+
+        GameObject source = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        Mesh round = source.GetComponent<MeshFilter>().sharedMesh;
+        Destroy(source);
+        Mesh[] shapes = new Mesh[3];
+        for (int k = 0; k < shapes.Length; k++) shapes[k] = Lumpy(round, k * 17.3f);
+
+        for (int i = 0; i < rockCount; i++)
+        {
+            // 작은 것이 많고 큰 것이 적게.
+            float r = Mathf.Lerp(radius.x, radius.y, Mathf.Pow(i / (float)Mathf.Max(1, rockCount - 1), 1.6f));
+            GameObject go = new GameObject("Rock");
+            go.transform.SetParent(transform, false);
+            go.layer = TractionDebrisImpact.DebrisLayer;
+            go.transform.localScale = Vector3.one * (r * 2f);
+            go.AddComponent<MeshFilter>().sharedMesh = shapes[i % shapes.Length];
+            go.AddComponent<MeshRenderer>().sharedMaterial = rockMaterial;
+            SphereCollider collider = go.AddComponent<SphereCollider>();
+            collider.radius = 0.5f;
+            collider.excludeLayers = 1 << BridgePieceLayer;
+            foreach (Collider own in bikeColliders) Physics.IgnoreCollision(collider, own);
+
+            Rigidbody rock = go.AddComponent<Rigidbody>();
+            rock.mass = 4.19f * r * r * r * density;
+            rock.interpolation = RigidbodyInterpolation.Interpolate;
+            rock.maxDepenetrationVelocity = 4f;
+            rocks.Add(new Rock { Body = rock, Radius = r, Lag = Random.Range(0f, depth), Side = Random.Range(-spread, spread) });
+        }
+    }
+
+    private static Mesh Lumpy(Mesh round, float seed)
+    {
+        Mesh mesh = Instantiate(round);
+        Vector3[] vertices = mesh.vertices;
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            Vector3 v = vertices[i] * 3.2f + Vector3.one * (seed + 10f);
+            float bump = Mathf.PerlinNoise(v.x, v.y) + Mathf.PerlinNoise(v.y + 5f, v.z) + Mathf.PerlinNoise(v.z + 9f, v.x);
+            vertices[i] *= 0.72f + 0.28f * bump;
+        }
+        mesh.vertices = vertices;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    private void BuildDust()
+    {
+        dustTexture = TractionSlipEffects.CreateSoftCircle(64);
+        dustMaterial = TractionSlipEffects.CreateDefaultMaterial("RockslideDust (auto)", dustTexture);
+        GameObject go = new GameObject("Dust");
+        go.transform.SetParent(transform, false);
+        dust = go.AddComponent<ParticleSystem>();
+        dust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        ParticleSystem.MainModule main = dust.main;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 160;
+        main.playOnAwake = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(1.4f, 2.4f);
+        ParticleSystem.EmissionModule emission = dust.emission;
+        emission.enabled = false;
+        ParticleSystem.ShapeModule shape = dust.shape;
+        shape.enabled = false;
+        ParticleSystem.ColorOverLifetimeModule color = dust.colorOverLifetime;
+        color.enabled = true;
+        Gradient fade = new Gradient();
+        fade.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                     new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+        color.color = fade;
+        ParticleSystem.SizeOverLifetimeModule size = dust.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.5f, 1f, 1.6f));
+        ParticleSystemRenderer view = go.GetComponent<ParticleSystemRenderer>();
+        view.sharedMaterial = dustMaterial;
+        view.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        dust.Play();
+    }
+
+    // 쫓아오는 것은 뒤에 있어 화면에 안 보인다. 왼쪽에 작은 뒷거울을 둔다.
+    private void BuildMirror()
+    {
+        Camera main = Camera.main;
+        GameObject go = new GameObject("RockslideMirror");
+        go.transform.SetParent(transform, false);
+        mirror = go.AddComponent<Camera>();
+        mirror.rect = new Rect(0.02f, 0.56f, 0.24f, 0.2f);
+        mirror.depth = main != null ? main.depth + 1f : 10f;
+        mirror.fieldOfView = 55f;
+        mirror.farClipPlane = 220f;
+        UniversalAdditionalCameraData data = mirror.GetUniversalAdditionalCameraData();
+        data.renderShadows = false;
+        data.renderPostProcessing = false;
+    }
+
+    // ---------- 매 스텝
+
+    private void FixedUpdate()
+    {
+        if (!active) return;
+        float at = distance[BikeNode] + Vector3.Dot(body.position - path[BikeNode], tangent[BikeNode]);
+        float going = bike.ForwardSpeed;
+        if (!rolling && going > 2f && (waited += Time.fixedDeltaTime) > delay) rolling = true;
+
+        float want = 0f;
+        if (rolling && !stopped && !Caught)
+        {
+            want = baseSpeed;
+            if (Gap > farGap) want = Mathf.Max(want, going);
+            else if (Gap < nearGap) want = Mathf.Min(want, Mathf.Max(minSpeed, going * 0.95f));
+            if (BikeNode >= slowFrom && BikeNode <= slowTo) want *= bridgeScale;
+        }
+        speed = Mathf.MoveTowards(speed, want, 14f * Time.fixedDeltaTime);
+        front += speed * Time.fixedDeltaTime;
+        Gap = at - front;
+        if (rolling && !stopped)
+        {
+            SmallestGap = Mathf.Min(SmallestGap, Gap);
+            if (Gap <= 0f) Caught = true;
+        }
+        if (!rolling) return;
+        foreach (Rock rock in rocks) Roll(rock);
+    }
+
+    private void Roll(Rock rock)
+    {
+        float target = front - 1.5f - rock.Lag;
+        if (rock.Parked)
+        {
+            if (target > 1f && Time.fixedTime > rock.NextTry && !stopped) Drop(rock, target);
+            return;
+        }
+
+        Vector3 position = rock.Body.position;
+        while (rock.Node < path.Count - 1 && (path[rock.Node + 1] - position).sqrMagnitude < (path[rock.Node] - position).sqrMagnitude) rock.Node++;
+        while (rock.Node > 0 && (path[rock.Node - 1] - position).sqrMagnitude < (path[rock.Node] - position).sqrMagnitude) rock.Node--;
+        Vector3 forward = tangent[rock.Node], right = Vector3.Cross(Vector3.up, forward), local = position - path[rock.Node];
+        float along = distance[rock.Node] + Vector3.Dot(local, forward);
+        if (local.y < -14f || Mathf.Abs(along - target) > 35f)
+        {
+            Park(rock, 0.1f + Random.value * 0.5f);
+            return;
+        }
+
+        Vector3 velocity = rock.Body.linearVelocity;
+        if (local.y < -1.5f) return; // 길 밖으로 떨어지는 중에는 중력에만 맡긴다.
+        float wanted = speed + Mathf.Clamp((target - along) * 1.5f, -8f, 8f);
+        float push = Mathf.Clamp((wanted - Vector3.Dot(velocity, forward)) * 4f, -30f, 30f);
+        float aside = Mathf.Clamp((rock.Side - Vector3.Dot(local, right)) * 2f - Vector3.Dot(velocity, right) * 1.5f, -14f, 14f);
+        rock.Body.AddForce(forward * push + right * aside, ForceMode.Acceleration);
+
+        if (dust != null && Random.value < 0.06f)
+        {
+            ParticleSystem.EmitParams emit = new ParticleSystem.EmitParams
+            {
+                position = position + Random.insideUnitSphere * rock.Radius,
+                velocity = velocity * 0.35f + Vector3.up * Random.Range(0.5f, 2.5f),
+                startSize = Random.Range(2.5f, 5.5f),
+                startColor = new Color(0.50f, 0.43f, 0.35f, 0.38f),
+            };
+            dust.Emit(emit, 1);
+        }
+    }
+
+    // 앞선 뒤, 바닥이 있는 자리 위에서 떨어뜨린다.
+    private void Drop(Rock rock, float at)
+    {
+        int node = System.Array.BinarySearch(distance, at);
+        if (node < 0) node = ~node;
+        node = Mathf.Clamp(node, 0, path.Count - 1);
+        Vector3 right = Vector3.Cross(Vector3.up, tangent[node]);
+        Vector3 over = path[node] + right * rock.Side + Vector3.up * 6f;
+        int mask = ~(1 << TractionDebrisImpact.DebrisLayer | 1 << BridgePieceLayer);
+        if (!Physics.Raycast(over, Vector3.down, out RaycastHit hit, 10f, mask, QueryTriggerInteraction.Ignore))
+        {
+            rock.NextTry = Time.fixedTime + 0.2f;
+            return;
+        }
+        rock.Parked = false;
+        rock.Node = node;
+        rock.Body.isKinematic = false;
+        rock.Body.position = hit.point + Vector3.up * (rock.Radius + Random.Range(0.6f, 2.5f));
+        rock.Body.rotation = Random.rotation;
+        rock.Body.linearVelocity = tangent[node] * speed;
+        rock.Body.angularVelocity = right * (speed / rock.Radius);
+    }
+
+    private void Park(Rock rock, float wait)
+    {
+        rock.Parked = true;
+        rock.NextTry = Time.fixedTime + wait;
+        if (!rock.Body.isKinematic)
+        {
+            rock.Body.linearVelocity = Vector3.zero;
+            rock.Body.angularVelocity = Vector3.zero;
+        }
+        rock.Body.isKinematic = true;
+        rock.Body.position = new Vector3(rocks.IndexOf(rock) * 4f, -500f, 0f);
+    }
+
+    private void LateUpdate()
+    {
+        if (mirror == null) return;
+        Vector3 forward = Vector3.ProjectOnPlane(bike.transform.forward, Vector3.up);
+        if (forward.sqrMagnitude < 0.01f) return;
+        forward.Normalize();
+        mirror.transform.SetPositionAndRotation(bike.transform.position + Vector3.up * 2.2f - forward * 1.5f,
+                                                Quaternion.LookRotation(-forward + Vector3.down * 0.08f));
+    }
+
+    private void OnGUI()
+    {
+        if (!active || !showView || stopped) return;
+        if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter, richText = true };
+        string color = Gap < 12f ? "#ff5555" : Gap < 25f ? "#ffb347" : "#ffffff";
+        string text = Caught ? "<color=#ff5555>산사태에 휩쓸렸다</color>"
+                    : rolling ? $"<color={color}>산사태까지 {Mathf.Max(0f, Gap):0} m</color>" : "출발하면 산이 무너진다";
+        GUI.Label(new Rect(Screen.width * 0.02f, Screen.height * 0.44f, Screen.width * 0.24f, 34f), text, style);
+    }
+}

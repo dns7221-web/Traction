@@ -358,7 +358,7 @@ public class TractionSlipEffects : MonoBehaviour
     // URP에서도 트레일·파티클에 그대로 그려진다. URP 파티클 셰이더는 투명 모드를 키워드와 블렌드
     // 값으로 코드에서 맞춰야 해서, 하나라도 틀리면 검은 사각형으로 나온다.
     // 빌드에서는 셰이더가 빠질 수 있으므로, 빌드 전에는 인스펙터에 재질 에셋을 넣어두는 게 안전하다.
-    private static Material CreateDefaultMaterial(string materialName, Texture texture)
+    public static Material CreateDefaultMaterial(string materialName, Texture texture)
     {
         Shader shader = Shader.Find("Sprites/Default");
         Material material = new Material(shader) { name = materialName };
@@ -368,7 +368,7 @@ public class TractionSlipEffects : MonoBehaviour
 
     // 가장자리가 부드럽게 사라지는 원. 텍스처 없이 그리면 입자가 딱딱한 사각형으로 보인다.
     // 에셋 하나를 따로 두는 대신 실행 시 만든다 — 64x64라 비용이 거의 없다.
-    private static Texture2D CreateSoftCircle(int size)
+    public static Texture2D CreateSoftCircle(int size)
     {
         Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
         {

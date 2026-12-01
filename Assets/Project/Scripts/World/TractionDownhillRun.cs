@@ -45,6 +45,7 @@ public class TractionDownhillRun : MonoBehaviour
     private readonly List<Vector3> path = new List<Vector3>();
     private Vector3 finishPoint, finishForward;
     private int current, nearest, retries;
+    private TractionRockslide rockslide;
     private int gapFrom, gapTo, bridgeFrom, bridgeTo; // 벽·다리가 차지하는 길 번호
     private bool ready, finished, placeRequested;
     private float startedAt, finishTime, fallenAt = -1f;
@@ -91,6 +92,8 @@ public class TractionDownhillRun : MonoBehaviour
 
         // 1) 물체 돌파와 시소
         Vector3 at = top, forward = Vector3.right;
+        // 출발 자리 뒤의 비탈. 산사태가 여기서 쏟아져 내려온다(달리는 길은 길어지지 않는다).
+        Road(at - forward * 60f + Vector3.up * 18f, forward, 60f, 18f, 18f);
         TractionObstacleTest obstacles = Child<TractionObstacleTest>("Obstacles");
         obstacles.Embed(at + forward * 10f, forward);
         AddSection("물체 돌파", at + forward * 4f, forward, at.y, obstacles.ResetPieces);
@@ -140,6 +143,8 @@ public class TractionDownhillRun : MonoBehaviour
 
         yield return new WaitForSeconds(1.2f);
         director.Respawned += OnRespawned;
+        rockslide = Child<TractionRockslide>("Rockslide");
+        rockslide.Setup(path, bike, bridgeFrom, bridgeTo, mode == Mode.Manual);
         PlaceAt(0, 0f);
         ready = true;
         startedAt = Time.time;
@@ -252,6 +257,7 @@ public class TractionDownhillRun : MonoBehaviour
             float sqr = (path[i] - position).sqrMagnitude;
             if (sqr < best) { best = sqr; nearest = i; }
         }
+        rockslide.Begin(nearest);
     }
 
     private void Update()
@@ -279,6 +285,7 @@ public class TractionDownhillRun : MonoBehaviour
             if ((path[i] - body.position).sqrMagnitude < (path[nearest] - body.position).sqrMagnitude) nearest = i;
         }
 
+        rockslide.BikeNode = nearest;
         bool own = nearest >= gapFrom && nearest <= gapTo || nearest >= bridgeFrom && nearest <= bridgeTo;
         if (!own)
         {
@@ -300,13 +307,14 @@ public class TractionDownhillRun : MonoBehaviour
         if (!finished && beyond.sqrMagnitude < 40f * 40f && Vector3.Dot(beyond, finishForward) > 0f)
         {
             finished = true;
+            rockslide.Finish();
             finishTime = Time.time - startedAt;
             Report($"골인 {finishTime:0.0}초, 다시 선 횟수 {retries}");
         }
 
         if (mode == Mode.Manual)
         {
-            if (body.position.y < sections[current].Low - 7f && fallenAt < 0f) fallenAt = Time.time;
+            if ((body.position.y < sections[current].Low - 7f || rockslide.Caught) && fallenAt < 0f) fallenAt = Time.time;
             if (fallenAt > 0f && Time.time - fallenAt > 0.8f) placeRequested = true;
         }
     }
@@ -338,10 +346,11 @@ public class TractionDownhillRun : MonoBehaviour
                 if (current != seen) { times += $" {sections[seen].Name} {Time.time - began:0}초"; seen = current; }
                 if (finished) { outcome = "골인"; break; }
                 if (body.position.y < sections[current].Low - 5f) { outcome = $"추락({sections[current].Name})"; break; }
+                if (rockslide.Caught) { outcome = $"휩쓸림({sections[current].Name})"; break; }
                 if (balance.HasGivenUp) { outcome = $"넘어짐({sections[current].Name})"; break; }
             }
             if (outcome == "골인") passed++;
-            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 |{times}");
+            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 | 산사태 최소 {rockslide.SmallestGap:0} m |{times}");
         }
         Report($"끝: {passed}/{speeds.Length} 골인");
         bike.AutopilotActive = false;
