@@ -65,6 +65,21 @@ public class TractionRockslide : MonoBehaviour
     public float SmallestGap { get; private set; }
     public bool Caught { get; private set; }
 
+    // 낙석(TractionRockfall)이 같은 길을 쓴다.
+    public float BikeDistance { get; private set; }
+    public ParticleSystem Dust => dust;
+    public float DistanceAt(int node) => distance[Mathf.Clamp(node, 0, distance.Length - 1)];
+
+    public Vector3 PointAt(float at, out Vector3 forward)
+    {
+        int node = System.Array.BinarySearch(distance, at);
+        if (node < 0) node = ~node - 1;
+        node = Mathf.Clamp(node, 0, path.Count - 2);
+        forward = tangent[node];
+        float length = distance[node + 1] - distance[node];
+        return Vector3.Lerp(path[node], path[node + 1], length > 1e-4f ? (at - distance[node]) / length : 0f);
+    }
+
     public void Setup(List<Vector3> centerline, TractionBikeController target, int bridgeFrom, int bridgeTo, bool view)
     {
         path = centerline;
@@ -94,6 +109,7 @@ public class TractionRockslide : MonoBehaviour
     {
         BikeNode = node;
         front = Mathf.Max(0f, distance[node] - startGap);
+        BikeDistance = distance[node];
         Gap = SmallestGap = distance[node] - front;
         speed = waited = 0f;
         rolling = stopped = Caught = false;
@@ -149,7 +165,7 @@ public class TractionRockslide : MonoBehaviour
         }
     }
 
-    private static Mesh Lumpy(Mesh round, float seed)
+    public static Mesh Lumpy(Mesh round, float seed)
     {
         Mesh mesh = Instantiate(round);
         Vector3[] vertices = mesh.vertices;
@@ -219,6 +235,7 @@ public class TractionRockslide : MonoBehaviour
     {
         if (!active) return;
         float at = distance[BikeNode] + Vector3.Dot(body.position - path[BikeNode], tangent[BikeNode]);
+        BikeDistance = at;
         float going = bike.ForwardSpeed;
         if (!rolling && going > 2f && (waited += Time.fixedDeltaTime) > delay) rolling = true;
 

@@ -46,6 +46,8 @@ public class TractionDownhillRun : MonoBehaviour
     private Vector3 finishPoint, finishForward;
     private int current, nearest, retries;
     private TractionRockslide rockslide;
+    private TractionRockfall rockfall;
+    private readonly List<int> rockSpots = new List<int>(); // 바위가 떨어질 길 번호
     private int gapFrom, gapTo, bridgeFrom, bridgeTo; // 벽·다리가 차지하는 길 번호
     private bool ready, finished, placeRequested;
     private float startedAt, finishTime, fallenAt = -1f;
@@ -98,6 +100,7 @@ public class TractionDownhillRun : MonoBehaviour
         obstacles.Embed(at + forward * 10f, forward);
         AddSection("물체 돌파", at + forward * 4f, forward, at.y, obstacles.ResetPieces);
         // 시소가 점프대가 되어 20~30 m를 날아가므로 뒤에 착지할 평지를 넉넉히 둔다(180 m일 때 꺾이는 곳에 떨어져 8번 중 7번 실패).
+        rockSpots.Add(path.Count + 104); // 시소에서 내려앉은 뒤(208 m)
         Road(at, forward, 235f, 0f, 18f);
         at += forward * 235f;
         yield return null;
@@ -105,6 +108,7 @@ public class TractionDownhillRun : MonoBehaviour
         // 2) 끊긴 길 벽 타기
         TractionGapTest gap = Child<TractionGapTest>("Gap");
         Section gapSection = AddSection("벽 타기", at + forward * 2f, forward, 0f, gap.ResetPieces);
+        rockSpots.Add(path.Count + 6); // 벽 앞은 자세를 잡을 거리(약 90 m)를 남긴다.
         at = Connector(at, forward);
         gapSection.Low = at.y;
         gap.Embed(at, Mathf.Atan2(forward.z, forward.x), 45f, 35f, at.y - 12f);
@@ -132,6 +136,8 @@ public class TractionDownhillRun : MonoBehaviour
         // 4) 협곡 점프
         TractionJumpTest jump = Child<TractionJumpTest>("Jump");
         Section jumpSection = AddSection("협곡 점프", at + forward * 2f, forward, 0f, jump.ResetPieces);
+        rockSpots.Add(path.Count + 7);
+        rockSpots.Add(path.Count + 14);
         at = Connector(at, forward);
         jump.Embed(at, forward, 55f, at.y - 14f);
         yield return null;
@@ -145,6 +151,8 @@ public class TractionDownhillRun : MonoBehaviour
         director.Respawned += OnRespawned;
         rockslide = Child<TractionRockslide>("Rockslide");
         rockslide.Setup(path, bike, bridgeFrom, bridgeTo, mode == Mode.Manual);
+        rockfall = Child<TractionRockfall>("Rockfall");
+        rockfall.Setup(rockslide, bike, rockSpots, keyOffset, mode == Mode.Manual);
         PlaceAt(0, 0f);
         ready = true;
         startedAt = Time.time;
@@ -258,6 +266,7 @@ public class TractionDownhillRun : MonoBehaviour
             if (sqr < best) { best = sqr; nearest = i; }
         }
         rockslide.Begin(nearest);
+        rockfall.Begin();
     }
 
     private void Update()
@@ -350,7 +359,7 @@ public class TractionDownhillRun : MonoBehaviour
                 if (balance.HasGivenUp) { outcome = $"넘어짐({sections[current].Name})"; break; }
             }
             if (outcome == "골인") passed++;
-            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 | 산사태 최소 {rockslide.SmallestGap:0} m |{times}");
+            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 | 산사태 최소 {rockslide.SmallestGap:0} m, 낙석 {rockfall.Hits}/{rockfall.Dropped} 맞음 |{times}");
         }
         Report($"끝: {passed}/{speeds.Length} 골인");
         bike.AutopilotActive = false;
@@ -384,7 +393,7 @@ public class TractionDownhillRun : MonoBehaviour
         return Mathf.Clamp(steer / Mathf.Max(0.2f, bike.SteerLimitFor(steer)), -1f, 1f);
     }
 
-    // 0 = 길 가운데를 따라감, 1 = 좌우 키를 0.15초씩 톡톡(사람 흉내), 2 = 손 놓음.
+    // 0 = 길 가운데를 따라감, 1 = 좌우 키를 0.15초씩 톡톡(사람 흉내), 2 = 손 놓음, 3 = 손을 놓고 있다가 낙석만 피함.
     private void Drive(float targetSpeed, int driveStyle)
     {
         autoFollowing = driveStyle == 0;
@@ -393,6 +402,13 @@ public class TractionDownhillRun : MonoBehaviour
         if (driveStyle == 0) { bike.AutopilotSteer = FollowSteer(0f); return; }
         if (driveStyle == 2) { bike.AutopilotSteer = 0f; return; }
         PathFrame(out float side, out float rate);
+        if (driveStyle == 3)
+        {
+            // 낙석 자리에 있으면 그 반대쪽 키를 누른다.
+            bool threat = rockfall.TryThreat(out float rock) && Mathf.Abs(side - rock) < 2.5f;
+            bike.AutopilotSteer = !threat ? 0f : side - rock > 0.3f ? 1f : side - rock < -0.3f ? -1f : side > 0f ? -1f : 1f;
+            return;
+        }
         if (Time.time > tapUntil + 0.2f && Mathf.Abs(side + rate * 0.5f) > 0.2f)
         {
             tapDirection = -Mathf.Sign(side + rate * 0.5f);
