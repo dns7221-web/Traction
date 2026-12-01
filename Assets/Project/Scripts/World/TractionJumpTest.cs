@@ -96,6 +96,7 @@ public class TractionJumpTest : MonoBehaviour
     }
 
     private float Last => gap + landingLength + runOut;
+    public Vector3 Lip => lip;
     public Vector3 EndPoint => lip + forward * Last + Vector3.up * SurfaceAt(Last);
 
     public void ResetPieces()

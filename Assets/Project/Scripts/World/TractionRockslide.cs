@@ -19,15 +19,18 @@ public class TractionRockslide : MonoBehaviour
     [SerializeField] private float startGap = 40f;
     [Tooltip("바이크가 움직이기 시작하고 이만큼(초) 뒤에 무너지기 시작한다.")]
     [SerializeField] private float delay = 1f;
-    [SerializeField] private float baseSpeed = 22f;
+    [SerializeField] private float baseSpeed = 24f;
     [Tooltip("이보다 멀어지면 바이크와 같은 속도로 따라붙는다. 빨리 달려도 긴장이 끊기지 않게.")]
-    [SerializeField] private float farGap = 26f;
+    [SerializeField] private float farGap = 19f;
     [Tooltip("이보다 가까우면 바이크보다 조금 느려진다. 한 번 삐끗해도 달리면 벗어날 수 있게.")]
-    [SerializeField] private float nearGap = 10f;
+    [SerializeField] private float nearGap = 7f;
     [Tooltip("가까워도 이보다 느려지지는 않는다. 멈추면 잡힌다.")]
-    [SerializeField] private float minSpeed = 15f;
+    [SerializeField] private float minSpeed = 16f;
     [Tooltip("출렁다리·무너지는 길에서는 이만큼만 빨리 온다(다리 붕괴가 따로 쫓아온다).")]
     [SerializeField, Range(0f, 1f)] private float bridgeScale = 0.75f;
+
+    [Tooltip("마지막에 협곡으로 쏟아지는 속도.")]
+    [SerializeField] private float pourSpeed = 15f;
 
     [Header("바위")]
     [SerializeField] private int rockCount = 16;
@@ -41,7 +44,7 @@ public class TractionRockslide : MonoBehaviour
         public Rigidbody Body;
         public float Radius, Lag, Side, NextTry;
         public int Node;
-        public bool Parked;
+        public bool Parked, Fallen;
     }
 
     private readonly List<Rock> rocks = new List<Rock>();
@@ -56,7 +59,8 @@ public class TractionRockslide : MonoBehaviour
     private Camera mirror;
     private GUIStyle style;
     private int slowFrom, slowTo;
-    private bool active, rolling, stopped, showView;
+    private bool active, rolling, stopped, showView, pouring;
+    private float lipAt;
     private float front, speed, waited;
 
     // 바이크가 지금 있는 길 번호. 다운힐이 매 스텝 넣는다.
@@ -112,13 +116,30 @@ public class TractionRockslide : MonoBehaviour
         BikeDistance = distance[node];
         Gap = SmallestGap = distance[node] - front;
         speed = waited = 0f;
-        rolling = stopped = Caught = false;
+        rolling = stopped = pouring = Caught = false;
         active = true;
         foreach (Rock rock in rocks) Park(rock, Random.value * 0.4f);
         if (dust != null) dust.Clear();
     }
 
     public void Finish() => stopped = true;
+
+    // 마지막 장면: 협곡 앞까지 쫓아온 산사태가 그대로 협곡으로 쏟아진다.
+    public void Pour(Vector3 lip)
+    {
+        stopped = rolling = pouring = true;
+        int node = 0;
+        for (int i = 1; i < path.Count; i++)
+        {
+            if ((path[i] - lip).sqrMagnitude < (path[node] - lip).sqrMagnitude) node = i;
+        }
+        lipAt = distance[node];
+        Poured = 0;
+        foreach (Rock rock in rocks) Park(rock, Random.value * 1.6f);
+    }
+
+    // 협곡으로 떨어진 바위 수.
+    public int Poured { get; private set; }
 
     private void OnDestroy()
     {
@@ -247,8 +268,8 @@ public class TractionRockslide : MonoBehaviour
             else if (Gap < nearGap) want = Mathf.Min(want, Mathf.Max(minSpeed, going * 0.95f));
             if (BikeNode >= slowFrom && BikeNode <= slowTo) want *= bridgeScale;
         }
-        speed = Mathf.MoveTowards(speed, want, 14f * Time.fixedDeltaTime);
-        front += speed * Time.fixedDeltaTime;
+        speed = pouring ? pourSpeed : Mathf.MoveTowards(speed, want, 14f * Time.fixedDeltaTime);
+        if (!pouring) front += speed * Time.fixedDeltaTime;
         Gap = at - front;
         if (rolling && !stopped)
         {
@@ -261,10 +282,10 @@ public class TractionRockslide : MonoBehaviour
 
     private void Roll(Rock rock)
     {
-        float target = front - 1.5f - rock.Lag;
+        float target = pouring ? lipAt - 8f - rock.Lag * 1.4f : front - 1.5f - rock.Lag;
         if (rock.Parked)
         {
-            if (target > 1f && Time.fixedTime > rock.NextTry && !stopped) Drop(rock, target);
+            if (target > 1f && Time.fixedTime > rock.NextTry && (!stopped || pouring)) Drop(rock, target);
             return;
         }
 
@@ -273,7 +294,15 @@ public class TractionRockslide : MonoBehaviour
         while (rock.Node > 0 && (path[rock.Node - 1] - position).sqrMagnitude < (path[rock.Node] - position).sqrMagnitude) rock.Node--;
         Vector3 forward = tangent[rock.Node], right = Vector3.Cross(Vector3.up, forward), local = position - path[rock.Node];
         float along = distance[rock.Node] + Vector3.Dot(local, forward);
-        if (local.y < -14f || Mathf.Abs(along - target) > 35f)
+        if (pouring && !rock.Fallen && along > lipAt && local.y < -5f)
+        {
+            // 협곡 바닥에 잠깐 쌓였다가 다시 위에서 쏟아진다.
+            rock.Fallen = true;
+            rock.NextTry = Time.fixedTime + 2f;
+            Poured++;
+        }
+        bool lost = pouring ? rock.Fallen && Time.fixedTime > rock.NextTry || local.y < -40f : local.y < -14f || Mathf.Abs(along - target) > 35f;
+        if (lost)
         {
             Park(rock, 0.1f + Random.value * 0.5f);
             return;
@@ -281,7 +310,8 @@ public class TractionRockslide : MonoBehaviour
 
         Vector3 velocity = rock.Body.linearVelocity;
         if (local.y < -1.5f) return; // 길 밖으로 떨어지는 중에는 중력에만 맡긴다.
-        float wanted = speed + Mathf.Clamp((target - along) * 1.5f, -8f, 8f);
+        if (pouring && along > lipAt) return;
+        float wanted = pouring ? speed : speed + Mathf.Clamp((target - along) * 1.5f, -8f, 8f);
         float push = Mathf.Clamp((wanted - Vector3.Dot(velocity, forward)) * 4f, -30f, 30f);
         float aside = Mathf.Clamp((rock.Side - Vector3.Dot(local, right)) * 2f - Vector3.Dot(velocity, right) * 1.5f, -14f, 14f);
         rock.Body.AddForce(forward * push + right * aside, ForceMode.Acceleration);
@@ -325,6 +355,7 @@ public class TractionRockslide : MonoBehaviour
     private void Park(Rock rock, float wait)
     {
         rock.Parked = true;
+        rock.Fallen = false;
         rock.NextTry = Time.fixedTime + wait;
         if (!rock.Body.isKinematic)
         {

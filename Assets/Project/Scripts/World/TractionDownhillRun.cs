@@ -43,7 +43,9 @@ public class TractionDownhillRun : MonoBehaviour
 
     private readonly List<Section> sections = new List<Section>();
     private readonly List<Vector3> path = new List<Vector3>();
-    private Vector3 finishPoint, finishForward;
+    private Vector3 finishPoint, finishForward, lip;
+    private Camera finale;
+    private float finaleUntil;
     private int current, nearest, retries;
     private TractionRockslide rockslide;
     private TractionRockfall rockfall;
@@ -144,8 +146,11 @@ public class TractionDownhillRun : MonoBehaviour
         yield return null;
         jumpSection.Low = jump.EndPoint.y;
         StraightPath(at, jump.EndPoint);
+        lip = jump.Lip;
         finishPoint = jump.EndPoint - forward * 25f;
         finishForward = forward;
+        // 골인한 뒤 멈출 자리(달리는 길은 여기서 끝났다).
+        Road(jump.EndPoint, forward, 90f, 0f);
 
         yield return new WaitForSeconds(1.2f);
         director.Respawned += OnRespawned;
@@ -246,6 +251,7 @@ public class TractionDownhillRun : MonoBehaviour
     private void PlaceAt(int index, float speed)
     {
         current = index;
+        if (mode == Mode.Manual) EndFinale();
         Section section = sections[index];
         section.Reset();
         Vector3 position = section.Point + Vector3.up * 0.62f;
@@ -317,15 +323,54 @@ public class TractionDownhillRun : MonoBehaviour
         {
             finished = true;
             rockslide.Finish();
+            if (mode == Mode.Manual) StartFinale();
             finishTime = Time.time - startedAt;
             Report($"골인 {finishTime:0.0}초, 다시 선 횟수 {retries}");
         }
 
-        if (mode == Mode.Manual)
+        if (finished && mode == Mode.Manual)
+        {
+            bike.AutopilotThrottle = 0f;
+            bike.AutopilotBrake = bike.ForwardSpeed > 1f ? 0.6f : 0.2f;
+            bike.AutopilotSteer = FollowSteer(0f);
+            if (finale != null && Time.unscaledTime > finaleUntil) finale.enabled = false;
+        }
+
+        if (mode == Mode.Manual && !finished)
         {
             if ((body.position.y < sections[current].Low - 7f || rockslide.Caught) && fallenAt < 0f) fallenAt = Time.time;
             if (fallenAt > 0f && Time.time - fallenAt > 0.8f) placeRequested = true;
         }
+    }
+
+    // ---------- 마지막 장면
+
+    // 골인하면 조작을 거두고 세우면서, 협곡을 옆에서 보는 카메라로 바꿔 산사태가 쏟아지는 것을 보여 준다.
+    private void StartFinale()
+    {
+        bike.AutopilotActive = true;
+        rockslide.Pour(lip);
+        Camera main = Camera.main;
+        if (finale == null)
+        {
+            finale = new GameObject("DownhillFinale").AddComponent<Camera>();
+            finale.transform.SetParent(transform, true);
+            finale.depth = main != null ? main.depth + 2f : 20f;
+            finale.fieldOfView = 50f;
+            if (main != null) finale.farClipPlane = main.farClipPlane;
+        }
+        Vector3 right = Vector3.Cross(Vector3.up, finishForward);
+        finale.transform.position = lip + finishForward * 30f + right * 24f + Vector3.up * 5f;
+        finale.transform.LookAt(lip + finishForward * 5f + Vector3.down * 3f);
+        finale.enabled = true;
+        finaleUntil = Time.unscaledTime + 5.5f;
+    }
+
+    private void EndFinale()
+    {
+        if (finale != null) finale.enabled = false;
+        bike.AutopilotActive = false;
+        bike.AutopilotBrake = bike.AutopilotSteer = bike.AutopilotThrottle = 0f;
     }
 
     // ---------- 자동 시험
