@@ -333,6 +333,7 @@ public class TractionDownhillRun : MonoBehaviour
             while (Time.time - began < 120f)
             {
                 yield return new WaitForFixedUpdate();
+                Trace(run + 1, Time.time - began);
                 Drive(target, styles[run]);
                 if (current != seen) { times += $" {sections[seen].Name} {Time.time - began:0}초"; seen = current; }
                 if (finished) { outcome = "골인"; break; }
@@ -389,6 +390,57 @@ public class TractionDownhillRun : MonoBehaviour
             tapUntil = Time.time + 0.15f;
         }
         bike.AutopilotSteer = Time.time < tapUntil ? tapDirection : 0f;
+    }
+
+    // ---------- 상세 기록(자동 시험에서만)
+
+    // 이번 물리 스텝에 차체가 무엇에 닿았는지. 바퀴(WheelCollider)가 밟은 것은 여기 오지 않는다.
+    private sealed class ContactLog : MonoBehaviour
+    {
+        public string What = "";
+        public float Impulse;
+
+        private void OnCollisionEnter(Collision collision) => Note(collision);
+        private void OnCollisionStay(Collision collision) => Note(collision);
+
+        private void Note(Collision collision)
+        {
+            float impulse = collision.impulse.magnitude;
+            if (What != "" && impulse <= Impulse) return;
+            What = collision.collider.name + "<" + collision.GetContact(0).thisCollider.name;
+            Impulse = impulse;
+        }
+
+        public void Clear()
+        {
+            What = "";
+            Impulse = 0f;
+        }
+    }
+
+    private StreamWriter trace;
+    private ContactLog contacts;
+
+    private void Trace(int run, float t)
+    {
+#if UNITY_EDITOR
+        if (trace == null)
+        {
+            string folder = Path.Combine(Application.dataPath, "..", "Logs");
+            Directory.CreateDirectory(folder);
+            trace = new StreamWriter(Path.Combine(folder, "DownhillTrace.csv"), false, new System.Text.UTF8Encoding(true));
+            trace.WriteLine("run,t,section,node,s,side,side_rate,above,vy,kmh,lean,target,bank,steer,input,assist,pitch,w_pitch,w_yaw,w_roll,f_load,r_load,f_on,r_on,f_slip,r_slip,heading,hit,impulse");
+            contacts = bike.gameObject.AddComponent<ContactLog>();
+        }
+        PathFrame(out float side, out float rate);
+        bool f = bike.FrontWheel.GetGroundHit(out WheelHit front), r = bike.RearWheel.GetGroundHit(out WheelHit rear);
+        Vector3 nose = bike.transform.forward, spin = bike.transform.InverseTransformDirection(body.angularVelocity);
+        float s = Vector3.Dot(body.position - sections[current].Point, sections[current].Forward);
+        trace.WriteLine(System.FormattableString.Invariant(
+            $"{run},{t:0.00},{current},{nearest},{s:0.0},{side:0.00},{rate:0.00},{body.position.y - path[nearest].y:0.00},{body.linearVelocity.y:0.00},{bike.ForwardSpeed * 3.6f:0.0},{balance.LeanAngle:0.0},{balance.TargetLeanAngle:0.0},{balance.BankAngle:0.0},{bike.CurrentSteerAngle:0.00},{bike.SteerInput:0.00},{bike.AssistWeight:0.00},{Mathf.Asin(Mathf.Clamp(nose.y, -1f, 1f)) * Mathf.Rad2Deg:0.0},{spin.x:0.00},{spin.y:0.00},{spin.z:0.00},{(f ? front.force : -1f):0},{(r ? rear.force : -1f):0},{(f ? front.collider.name : "-")},{(r ? rear.collider.name : "-")},{(f ? front.sidewaysSlip : 0f):0.00},{(r ? rear.sidewaysSlip : 0f):0.00},{Vector3.SignedAngle(Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up), Vector3.ProjectOnPlane(nose, Vector3.up), Vector3.up):0.0},{contacts.What},{contacts.Impulse:0}"));
+        trace.Flush();
+        contacts.Clear();
+#endif
     }
 
     private static void Report(string line)

@@ -22,6 +22,8 @@ public class TractionDebrisImpact : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float yawGuard = 0.95f;
     [Tooltip("충돌이 만든 앞뒤(피치) 회전 중 지우는 비율.")]
     [SerializeField, Range(0f, 1f)] private float pitchGuard = 0.9f;
+    [Tooltip("앞뒤로 이 각도(도)보다 기울었으면 수평으로 돌아오는 회전은 지우지 않는다.")]
+    [SerializeField] private float levelPitch = 3f;
     [Tooltip("충돌이 만든 옆·위 방향 속도 중 지우는 비율. 앞뒤 방향은 지우지 않는다.")]
     [SerializeField, Range(0f, 1f)] private float sideGuard = 0.8f;
     [Tooltip("쐐기 범퍼가 중심선에서 벌어진 각도(도). 작을수록 뾰족해서 물체가 옆으로 잘 갈라진다.")]
@@ -102,7 +104,12 @@ public class TractionDebrisImpact : MonoBehaviour
         Vector3 up = balance != null ? balance.SurfaceUp : Vector3.up;
         angular -= up * (Vector3.Dot(delta, up) * yawGuard);
         Vector3 right = Vector3.Cross(up, forward).normalized;
-        angular -= right * (Vector3.Dot(delta, right) * pitchGuard);
+        // 수정(20일차): 들리거나 숙은 차체가 수평으로 돌아오는 회전은 지우지 않는다. 물체를 밀고 가는 동안 계속 이 보호가 걸려서, 통나무에
+        // 앞이 들리면 앞을 내리는 중력까지 90%를 지워 앞바퀴가 내려오지 않았다(8번 중 4번, 최대 64° → 고친 뒤 21°).
+        float pitchDelta = Vector3.Dot(delta, right);
+        float pitch = Mathf.Asin(Mathf.Clamp(Vector3.Dot(forward, up), -1f, 1f)) * Mathf.Rad2Deg; // +면 앞이 들림
+        bool returning = Mathf.Abs(pitch) > levelPitch && pitchDelta * pitch > 0f;
+        if (!returning) angular -= right * (pitchDelta * pitchGuard);
         body.angularVelocity = angular;
 
         // 옆으로 밀리거나 위로 튀는 속도 변화만 줄인다. 앞뒤(진행 방향) 변화는 운동량 그대로 남긴다.
