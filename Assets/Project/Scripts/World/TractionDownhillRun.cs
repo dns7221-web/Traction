@@ -24,6 +24,10 @@ public class TractionDownhillRun : MonoBehaviour
     [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
     [SerializeField] private float keyOffset = 2f;
     [SerializeField] private Key placeKey = Key.F7;
+    // WheelCollider의 감쇠는 밟은 물체와의 상대 속도에 걸리고 당기는 쪽으로도 작용한다. 판자가 아래로 꺼질 때 바퀴가 차체를 끌어내려(하중 −8,700~
+    // −14,000 N) 뒷바퀴가 뜨고, 앞바퀴로만 달리는 동안 기수가 돌아가 떨어졌다. 줄인 쪽은 16번 모두 건넜고 그대로는 16번 중 11번이었다.
+    [Tooltip("출렁다리·무너지는 길에서 서스펜션 감쇠에 곱하는 값.")]
+    [SerializeField, Range(0.1f, 1f)] private float bridgeDamper = 0.35f;
 
     private sealed class Section
     {
@@ -51,7 +55,8 @@ public class TractionDownhillRun : MonoBehaviour
     private TractionRockfall rockfall;
     private readonly List<int> rockSpots = new List<int>(); // 바위가 떨어질 길 번호
     private int gapFrom, gapTo, bridgeFrom, bridgeTo; // 벽·다리가 차지하는 길 번호
-    private bool ready, finished, placeRequested;
+    private bool ready, finished, placeRequested, softened;
+    private JointSpring frontSpring, rearSpring;
     private float startedAt, finishTime, fallenAt = -1f;
 
 #if UNITY_EDITOR
@@ -90,6 +95,8 @@ public class TractionDownhillRun : MonoBehaviour
         }
         balance = bike.GetComponent<TractionBikeBalance>();
         body = bike.GetComponent<Rigidbody>();
+        frontSpring = bike.FrontWheel.suspensionSpring;
+        rearSpring = bike.RearWheel.suspensionSpring;
         material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
         material.SetColor("_BaseColor", new Color(0.40f, 0.37f, 0.33f));
         material.SetFloat("_Smoothness", 0.05f);
@@ -168,7 +175,9 @@ public class TractionDownhillRun : MonoBehaviour
     private void OnDestroy()
     {
         if (director != null) director.Respawned -= OnRespawned;
-        if (bike != null) bike.AssistWeight = 0f;
+        if (bike == null) return;
+        bike.AssistWeight = 0f;
+        Soften(false);
     }
 
     private void OnRespawned() => placeRequested = true;
@@ -301,6 +310,7 @@ public class TractionDownhillRun : MonoBehaviour
         }
 
         rockslide.BikeNode = nearest;
+        Soften(nearest >= bridgeFrom && nearest <= bridgeTo);
         bool own = nearest >= gapFrom && nearest <= gapTo || nearest >= bridgeFrom && nearest <= bridgeTo;
         if (!own)
         {
@@ -341,6 +351,20 @@ public class TractionDownhillRun : MonoBehaviour
             if ((body.position.y < sections[current].Low - 7f || rockslide.Caught) && fallenAt < 0f) fallenAt = Time.time;
             if (fallenAt > 0f && Time.time - fallenAt > 0.8f) placeRequested = true;
         }
+    }
+
+    private void Soften(bool soft)
+    {
+        if (soft == softened) return;
+        softened = soft;
+        JointSpring front = frontSpring, rear = rearSpring;
+        if (soft)
+        {
+            front.damper *= bridgeDamper;
+            rear.damper *= bridgeDamper;
+        }
+        bike.FrontWheel.suspensionSpring = front;
+        bike.RearWheel.suspensionSpring = rear;
     }
 
     // ---------- 마지막 장면
