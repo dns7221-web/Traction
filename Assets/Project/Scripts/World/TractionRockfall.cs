@@ -10,6 +10,13 @@ using UnityEngine;
 // 맞아도 끝나지 않는다. 느려지고, 그만큼 뒤의 산사태가 따라붙는다. 맞은 순간은 접촉에 맡기지 않고 정면 비탄성 충돌 식(m₁v ÷ (m₁+m₂))으로 앞으로
 // 가는 속도만 나눠 갖는다. 접촉에 맡겼더니 앞바퀴만 세게 눌린 채 기수가 15~23° 돌아가 길 밖으로 나갔다(손 놓음 3번 중 2번 추락). 기수를
 // 되돌리는 회전을 따로 주는 것은 9번 모두 실패해서 뺐다.
+//
+// 수정(20일차): 피하기만 하는 장애물이 아니라 긴장이 쌓이게 순서를 둔다(사용자 요청).
+//   조짐   — 떨어지기 약 2초 전, 길 한쪽 비탈에서 자갈이 흘러내리고 먼지가 피고 화면이 살짝 떨린다.
+//   가로지름 — 구간의 첫 자리에서는 큰 바위가 앞쪽 길을 쿵쿵 튀며 가로질러 간다. 노리지 않으니 벌칙은 없다.
+//   아슬아슬 — 노린 바위가 2.6 m 안으로 비껴가면 0.35초 동안 느려진다.
+//   산사태 연동 — 뒤의 산사태가 가까울수록 자갈과 가로지르는 바위가 늘어난다.
+// 자갈·큰 바위는 모두 실제 Rigidbody이고 바이크와는 부딪히지 않는다.
 public class TractionRockfall : MonoBehaviour
 {
     [SerializeField] private float radius = 0.8f;
@@ -24,6 +31,15 @@ public class TractionRockfall : MonoBehaviour
     [SerializeField] private float maxSide = 4.5f;
     [SerializeField] private float shake = 0.7f;
 
+    [Header("연출")]
+    [Tooltip("노린 바위가 떨어지기 이만큼(초) 전에 조짐이 시작된다.")]
+    [SerializeField] private float omenSeconds = 2.2f;
+    [SerializeField] private int pebbleCount = 28;
+    [Tooltip("바위 중심에서 이 안(옆, m)으로 맞지 않고 지나가면 아슬아슬.")]
+    [SerializeField] private float nearMissSide = 2.6f;
+    [SerializeField, Range(0.1f, 1f)] private float slowScale = 0.4f;
+    [SerializeField] private float slowSeconds = 0.35f;
+
     private sealed class Spot
     {
         public float At, Side, ReleasedAt;
@@ -32,7 +48,8 @@ public class TractionRockfall : MonoBehaviour
         public RockTouch Touch;
         public Transform Mark;
         public SpriteRenderer MarkView;
-        public bool Struck;
+        public bool Struck, Omen, Crossed, Missed, Leads;
+        public float Slope; // 비탈 쪽(+1 오른쪽, −1 왼쪽)
         public int State; // 0 대기, 1 떨어지는 중, 2 떨어짐
     }
 
@@ -57,6 +74,21 @@ public class TractionRockfall : MonoBehaviour
 
     public int Dropped { get; private set; }
     public int Hits { get; private set; }
+    public int NearMisses { get; private set; }
+
+    private sealed class Debris
+    {
+        public Rigidbody Body;
+        public float Until;
+    }
+
+    private readonly List<Debris> pebbles = new List<Debris>(), boulders = new List<Debris>();
+    private int nextPebble, nextBoulder;
+    private float slowUntil;
+    private bool view;
+
+    // 뒤의 산사태가 가까울수록 1에 가깝다.
+    private float Intensity => Mathf.Clamp01((40f - track.Gap) / 30f);
 
     public void Setup(TractionRockslide slide, TractionBikeController target, List<int> nodes, float offset, bool view)
     {
@@ -96,9 +128,17 @@ public class TractionRockfall : MonoBehaviour
             mark.transform.SetParent(transform, false);
             SpriteRenderer markView = mark.AddComponent<SpriteRenderer>();
             markView.sprite = markSprite;
-            spots.Add(new Spot { At = track.DistanceAt(nodes[i]), Body = rock, Touch = go.AddComponent<RockTouch>(), Mark = mark.transform, MarkView = markView });
+            float at = track.DistanceAt(nodes[i]);
+            bool leads = i == 0 || at - spots[i - 1].At > 60f; // 구간의 첫 자리
+            spots.Add(new Spot { At = at, Body = rock, Touch = go.AddComponent<RockTouch>(), Mark = mark.transform, MarkView = markView,
+                                 Leads = leads, Slope = i % 2 == 0 ? 1f : -1f });
         }
 
+        PhysicsMaterial bouncy = new PhysicsMaterial("RockBounce") { bounciness = 0.35f, bounceCombine = PhysicsMaterialCombine.Maximum };
+        for (int i = 0; i < pebbleCount; i++) pebbles.Add(MakeDebris(round, Random.Range(0.1f, 0.28f), 900f, bikeColliders, null, 70f + i));
+        for (int i = 0; i < 3; i++) boulders.Add(MakeDebris(round, 1.1f, 160f, bikeColliders, bouncy, 120f + i * 9f));
+
+        this.view = view;
         if (!view) return;
         dust = track.Dust;
         // 카메라 흔들림. 가상 카메라에 듣는 쪽(Listener)이 없으면 Play 동안만 붙인다.
@@ -109,13 +149,65 @@ public class TractionRockfall : MonoBehaviour
         impulse = gameObject.AddComponent<CinemachineImpulseSource>();
     }
 
+    private Debris MakeDebris(Mesh round, float size, float density, Collider[] bikeColliders, PhysicsMaterial material, float seed)
+    {
+        GameObject go = new GameObject(size > 0.5f ? "CrossingRock" : "Pebble");
+        go.transform.SetParent(transform, false);
+        go.layer = TractionDebrisImpact.DebrisLayer;
+        go.transform.localScale = Vector3.one * (size * 2f);
+        go.AddComponent<MeshFilter>().sharedMesh = TractionRockslide.Lumpy(round, seed);
+        go.AddComponent<MeshRenderer>().sharedMaterial = rockMaterial;
+        SphereCollider collider = go.AddComponent<SphereCollider>();
+        collider.radius = 0.5f;
+        collider.sharedMaterial = material;
+        foreach (Collider own in bikeColliders) Physics.IgnoreCollision(collider, own);
+        Rigidbody piece = go.AddComponent<Rigidbody>();
+        piece.mass = 4.19f * size * size * size * density;
+        piece.interpolation = RigidbodyInterpolation.Interpolate;
+        piece.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        piece.maxDepenetrationVelocity = 4f;
+        Debris debris = new Debris { Body = piece };
+        Stow(debris);
+        return debris;
+    }
+
+    private static void Stow(Debris debris)
+    {
+        if (!debris.Body.isKinematic)
+        {
+            debris.Body.linearVelocity = Vector3.zero;
+            debris.Body.angularVelocity = Vector3.zero;
+        }
+        debris.Body.isKinematic = true;
+        debris.Body.position = new Vector3(Mathf.Abs(debris.Body.GetInstanceID() % 997), -540f, 40f);
+        debris.Until = 0f;
+    }
+
+    private void Throw(Debris debris, Vector3 position, Vector3 velocity, float life)
+    {
+        debris.Body.isKinematic = false;
+        debris.Body.position = position;
+        debris.Body.rotation = Random.rotation;
+        debris.Body.linearVelocity = velocity;
+        debris.Body.angularVelocity = Random.insideUnitSphere * 6f;
+        debris.Until = Time.fixedTime + life;
+    }
+
     // 다시 설 때. 앞에 남은 자리만 다시 건다.
     public void Begin()
     {
-        Dropped = Hits = 0;
+        Dropped = Hits = NearMisses = 0;
+        foreach (Debris debris in pebbles) Stow(debris);
+        foreach (Debris debris in boulders) Stow(debris);
+        if (slowUntil > 0f)
+        {
+            Time.timeScale = 1f;
+            slowUntil = 0f;
+        }
         foreach (Spot spot in spots)
         {
             spot.State = 0;
+            spot.Omen = spot.Crossed = spot.Missed = false;
             spot.MarkView.enabled = false;
             Park(spot);
         }
@@ -123,6 +215,7 @@ public class TractionRockfall : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (slowUntil > 0f) Time.timeScale = 1f;
         if (rockMaterial != null) Destroy(rockMaterial);
         if (markSprite != null) Destroy(markSprite);
         if (markTexture != null) Destroy(markTexture);
@@ -147,12 +240,17 @@ public class TractionRockfall : MonoBehaviour
     {
         if (track == null) return;
         float fall = Mathf.Sqrt(2f * (height - radius) / Physics.gravity.magnitude);
+        foreach (Debris debris in pebbles) if (debris.Until > 0f && Time.fixedTime > debris.Until) Stow(debris);
+        foreach (Debris debris in boulders) if (debris.Until > 0f && Time.fixedTime > debris.Until) Stow(debris);
+        float pace = Mathf.Max(8f, bike.ForwardSpeed);
         foreach (Spot spot in spots)
         {
             if (spot.State == 0)
             {
                 float ahead = spot.At - track.BikeDistance;
-                if (ahead > 5f && ahead < Mathf.Max(8f, bike.ForwardSpeed) * (fall + leadSeconds)) Release(spot, fall);
+                if (!spot.Omen && ahead > 5f && ahead < pace * (fall + leadSeconds + omenSeconds)) Omen(spot);
+                if (spot.Leads && !spot.Crossed && ahead > 25f && ahead < pace * (fall + leadSeconds)) Cross(spot, pace);
+                if (ahead > 5f && ahead < pace * (fall + leadSeconds)) Release(spot, fall);
                 continue;
             }
             if (!spot.Struck) Strike(spot);
@@ -165,6 +263,60 @@ public class TractionRockfall : MonoBehaviour
                 spot.Mark.localScale = Vector3.one * Mathf.Lerp(radius * 5f, radius * 2.6f, u);
             }
         }
+    }
+
+    // 조짐: 비탈 쪽 길 가에서 자갈이 흘러내린다. 산사태가 가까우면 더 많이.
+    private void Omen(Spot spot)
+    {
+        spot.Omen = true;
+        int count = 5 + Mathf.RoundToInt(9f * Intensity);
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 point = track.PointAt(spot.At + Random.Range(-14f, 6f), out Vector3 forward);
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            Vector3 from = point + right * (spot.Slope * Random.Range(8.5f, 11f)) + Vector3.up * Random.Range(3f, 8f);
+            Throw(pebbles[nextPebble], from, -right * (spot.Slope * Random.Range(1.5f, 4.5f)) + Vector3.down * Random.Range(0f, 2f), 5f);
+            nextPebble = (nextPebble + 1) % pebbles.Count;
+        }
+        if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * 0.25f));
+        if (dust == null) return;
+        Vector3 edge = track.PointAt(spot.At - 4f, out Vector3 along) + Vector3.Cross(Vector3.up, along) * (spot.Slope * 8.5f);
+        for (int i = 0; i < 8; i++)
+        {
+            ParticleSystem.EmitParams emit = new ParticleSystem.EmitParams
+            {
+                position = edge + Random.insideUnitSphere * 3f + Vector3.up * 2f,
+                velocity = Vector3.up * Random.Range(0.3f, 1.5f),
+                startSize = Random.Range(2f, 4f),
+                startColor = new Color(0.55f, 0.47f, 0.38f, 0.35f),
+            };
+            dust.Emit(emit, 1);
+        }
+    }
+
+    // 가로지름: 노린 자리보다 15 m 앞(바이크 쪽)에서 큰 바위가 비탈 쪽에서 반대쪽으로 튀며 건너간다. 바이크가 닿을 때쯤엔 이미 지나가 있다.
+    private void Cross(Spot spot, float pace)
+    {
+        spot.Crossed = true;
+        int count = Intensity > 0.5f ? 2 : 1;
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 point = track.PointAt(spot.At - 15f + i * 9f, out Vector3 forward);
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            Vector3 from = point + right * (spot.Slope * 11f) + Vector3.up * 3f;
+            Throw(boulders[nextBoulder], from, -right * (spot.Slope * 12f) + forward * (pace * 0.15f) + Vector3.up * 2f, 6f);
+            nextBoulder = (nextBoulder + 1) % boulders.Count;
+        }
+    }
+
+    private void Update()
+    {
+        // 아슬아슬 느린 화면에서 돌아오기(실제 시간으로).
+        if (slowUntil <= 0f || Time.unscaledTime < slowUntil) return;
+        Time.timeScale = Mathf.MoveTowards(Time.timeScale, 1f, Time.unscaledDeltaTime * 2.5f);
+        if (Time.timeScale < 0.999f) return;
+        Time.timeScale = 1f;
+        slowUntil = 0f;
     }
 
     private void Release(Spot spot, float fall)
@@ -204,7 +356,11 @@ public class TractionRockfall : MonoBehaviour
         Vector3 forward = Vector3.ProjectOnPlane(bike.transform.forward, Vector3.up).normalized;
         Vector3 apart = spot.Body.position - body.position;
         float ahead = Vector3.Dot(apart, forward), aside = Vector3.Dot(apart, Vector3.Cross(Vector3.up, forward));
-        if (ahead < -0.5f || ahead > 1.6f || Mathf.Abs(aside) > hitSide || Mathf.Abs(apart.y) > 1.6f) return;
+        if (ahead < -0.5f || ahead > 1.6f || Mathf.Abs(aside) > hitSide || Mathf.Abs(apart.y) > 1.6f)
+        {
+            if (!spot.Missed && ahead < 0.3f && ahead > -1.5f && Mathf.Abs(aside) < nearMissSide && Mathf.Abs(apart.y) < 2.5f) NearMiss(spot);
+            return;
+        }
 
         spot.Struck = true;
         Hits++;
@@ -216,6 +372,16 @@ public class TractionRockfall : MonoBehaviour
         spot.Body.angularDamping = 0.05f;
         spot.Body.linearVelocity = forward * (shared * 1.25f) + Vector3.Cross(Vector3.up, forward) * (aside >= 0f ? 4f : -4f) + Vector3.up * 3f;
         if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * 1.5f));
+    }
+
+    private void NearMiss(Spot spot)
+    {
+        spot.Missed = true;
+        NearMisses++;
+        if (!view) return;
+        Time.timeScale = slowScale;
+        slowUntil = Time.unscaledTime + slowSeconds;
+        if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * 0.5f));
     }
 
     private void Land(Spot spot)

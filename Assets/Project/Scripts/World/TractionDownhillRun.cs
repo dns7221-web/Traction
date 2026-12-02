@@ -452,7 +452,7 @@ public class TractionDownhillRun : MonoBehaviour
                 if (balance.HasGivenUp) { outcome = $"넘어짐({sections[current].Name})"; break; }
             }
             if (outcome == "골인") passed++;
-            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 | 산사태 최소 {rockslide.SmallestGap:0} m, 낙석 {rockfall.Hits}/{rockfall.Dropped} 맞음 |{times}");
+            Report($"[{run + 1}] {speeds[run]:0} km/h{(styles[run] == 1 ? " 톡톡" : styles[run] == 2 ? " 손 놓음" : "")} → {outcome} {Time.time - began:0.0}초 | 산사태 최소 {rockslide.SmallestGap:0} m, 낙석 {rockfall.Hits}/{rockfall.Dropped} 맞음·아슬 {rockfall.NearMisses} |{times}");
         }
         Report($"끝: {passed}/{speeds.Length} 골인");
         bike.AutopilotActive = false;
