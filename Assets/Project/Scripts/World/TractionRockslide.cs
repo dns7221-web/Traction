@@ -234,14 +234,14 @@ public class TractionRockslide : MonoBehaviour
         dust.Play();
     }
 
-    // 쫓아오는 것은 뒤에 있어 화면에 안 보인다. 왼쪽에 작은 뒷거울을 둔다.
+    // 쫓아오는 것은 뒤에 있어 화면에 안 보인다. 왼쪽 아래에 작은 뒷거울을 둔다(왼쪽 위는 바이크 디버그 패널 자리).
     private void BuildMirror()
     {
         Camera main = Camera.main;
         GameObject go = new GameObject("RockslideMirror");
         go.transform.SetParent(transform, false);
         mirror = go.AddComponent<Camera>();
-        mirror.rect = new Rect(0.02f, 0.56f, 0.24f, 0.2f);
+        mirror.rect = new Rect(0.02f, 0.05f, 0.24f, 0.2f);
         mirror.depth = main != null ? main.depth + 1f : 10f;
         mirror.fieldOfView = 55f;
         mirror.farClipPlane = 220f;
@@ -383,6 +383,6 @@ public class TractionRockslide : MonoBehaviour
         string color = Gap < 12f ? "#ff5555" : Gap < 25f ? "#ffb347" : "#ffffff";
         string text = Caught ? "<color=#ff5555>산사태에 휩쓸렸다</color>"
                     : rolling ? $"<color={color}>산사태까지 {Mathf.Max(0f, Gap):0} m</color>" : "출발하면 산이 무너진다";
-        GUI.Label(new Rect(Screen.width * 0.02f, Screen.height * 0.44f, Screen.width * 0.24f, 34f), text, style);
+        GUI.Label(new Rect(Screen.width * 0.02f, Screen.height * 0.75f - 36f, Screen.width * 0.24f, 34f), text, style);
     }
 }

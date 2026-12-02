@@ -485,12 +485,20 @@ public class TractionRaceDirector : MonoBehaviour
         return $"{minutes}:{rest:00.000}";
     }
 
+    // 추가 생성(20일차): 다운힐처럼 랩이 없는 장면에서 끈다.
+    public bool ShowHud
+    {
+        get => showHud;
+        set => showHud = value;
+    }
+
     private void OnGUI()
     {
         if (!showHud || centerline == null || centerline.Count < 2) return;
 
+        // 수정(20일차): 오른쪽 위는 렉 미터(com.dhs.lagmeter, 위치 고정) 자리라 겹쳤다. 위쪽 가운데로 옮긴다.
         const float Width = 230f;
-        GUILayout.BeginArea(new Rect(Screen.width - Width - 12f, 12f, Width, 150f), GUI.skin.box);
+        GUILayout.BeginArea(new Rect((Screen.width - Width) * 0.5f, 12f, Width, 150f), GUI.skin.box);
         GUILayout.Label($"LAP {lapsCompleted + 1}   {ProgressRatio * 100f:0}%");
         GUILayout.Label($"현재   {FormatTime(CurrentLapTime)}");
         GUILayout.Label($"직전   {FormatTime(lastLapTime)}");

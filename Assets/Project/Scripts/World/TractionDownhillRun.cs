@@ -95,6 +95,7 @@ public class TractionDownhillRun : MonoBehaviour
         }
         balance = bike.GetComponent<TractionBikeBalance>();
         body = bike.GetComponent<Rigidbody>();
+        director.ShowHud = false; // 한 번 내려가는 길이라 랩 표시는 뜻이 없다.
         frontSpring = bike.FrontWheel.suspensionSpring;
         rearSpring = bike.RearWheel.suspensionSpring;
         material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
@@ -174,7 +175,11 @@ public class TractionDownhillRun : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (director != null) director.Respawned -= OnRespawned;
+        if (director != null)
+        {
+            director.Respawned -= OnRespawned;
+            director.ShowHud = true;
+        }
         if (bike == null) return;
         bike.AssistWeight = 0f;
         Soften(false);
