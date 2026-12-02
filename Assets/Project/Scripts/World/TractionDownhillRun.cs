@@ -354,7 +354,12 @@ public class TractionDownhillRun : MonoBehaviour
         if (mode == Mode.Manual && !finished)
         {
             if ((body.position.y < sections[current].Low - 7f || rockslide.Caught) && fallenAt < 0f) fallenAt = Time.time;
-            if (fallenAt > 0f && Time.time - fallenAt > 0.8f) placeRequested = true;
+            if (fallenAt > 0f && Time.time - fallenAt > 0.8f)
+            {
+                SaveFall($"{sections[current].Name} {(rockslide.Caught ? "휩쓸림" : "추락")} {Time.time - startedAt:0.0}초");
+                placeRequested = true;
+            }
+            else Trace(0, Time.time - startedAt);
         }
     }
 
@@ -519,6 +524,9 @@ public class TractionDownhillRun : MonoBehaviour
 
     private StreamWriter trace;
     private ContactLog contacts;
+    // 추가 생성(20일차): 직접 탈 때는 직전 12초만 메모리에 두고, 떨어지거나 휩쓸린 순간에만 Logs/DownhillFall_시각.csv로 뒤에서 쓴다(화면이 안 끊기게).
+    private readonly Queue<string> recent = new Queue<string>();
+    private const string TraceHeader = "run,t,section,node,s,side,side_rate,above,vy,kmh,lean,target,bank,steer,input,assist,pitch,w_pitch,w_yaw,w_roll,f_load,r_load,f_on,r_on,f_slip,r_slip,heading,hit,impulse,throttle,brake";
 
     private void Trace(int run, float t)
     {
@@ -527,18 +535,39 @@ public class TractionDownhillRun : MonoBehaviour
         {
             string folder = Path.Combine(Application.dataPath, "..", "Logs");
             Directory.CreateDirectory(folder);
-            trace = new StreamWriter(Path.Combine(folder, "DownhillTrace.csv"), false, new System.Text.UTF8Encoding(true));
-            trace.WriteLine("run,t,section,node,s,side,side_rate,above,vy,kmh,lean,target,bank,steer,input,assist,pitch,w_pitch,w_yaw,w_roll,f_load,r_load,f_on,r_on,f_slip,r_slip,heading,hit,impulse");
+            if (mode == Mode.Auto)
+            {
+                trace = new StreamWriter(Path.Combine(folder, "DownhillTrace.csv"), false, new System.Text.UTF8Encoding(true));
+                trace.WriteLine(TraceHeader);
+            }
             contacts = bike.gameObject.AddComponent<ContactLog>();
         }
         PathFrame(out float side, out float rate);
         bool f = bike.FrontWheel.GetGroundHit(out WheelHit front), r = bike.RearWheel.GetGroundHit(out WheelHit rear);
         Vector3 nose = bike.transform.forward, spin = bike.transform.InverseTransformDirection(body.angularVelocity);
         float s = Vector3.Dot(body.position - sections[current].Point, sections[current].Forward);
-        trace.WriteLine(System.FormattableString.Invariant(
-            $"{run},{t:0.00},{current},{nearest},{s:0.0},{side:0.00},{rate:0.00},{body.position.y - path[nearest].y:0.00},{body.linearVelocity.y:0.00},{bike.ForwardSpeed * 3.6f:0.0},{balance.LeanAngle:0.0},{balance.TargetLeanAngle:0.0},{balance.BankAngle:0.0},{bike.CurrentSteerAngle:0.00},{bike.SteerInput:0.00},{bike.AssistWeight:0.00},{Mathf.Asin(Mathf.Clamp(nose.y, -1f, 1f)) * Mathf.Rad2Deg:0.0},{spin.x:0.00},{spin.y:0.00},{spin.z:0.00},{(f ? front.force : -1f):0},{(r ? rear.force : -1f):0},{(f ? front.collider.name : "-")},{(r ? rear.collider.name : "-")},{(f ? front.sidewaysSlip : 0f):0.00},{(r ? rear.sidewaysSlip : 0f):0.00},{Vector3.SignedAngle(Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up), Vector3.ProjectOnPlane(nose, Vector3.up), Vector3.up):0.0},{contacts.What},{contacts.Impulse:0}"));
-        trace.Flush();
+        string line = System.FormattableString.Invariant(
+            $"{run},{t:0.00},{current},{nearest},{s:0.0},{side:0.00},{rate:0.00},{body.position.y - path[nearest].y:0.00},{body.linearVelocity.y:0.00},{bike.ForwardSpeed * 3.6f:0.0},{balance.LeanAngle:0.0},{balance.TargetLeanAngle:0.0},{balance.BankAngle:0.0},{bike.CurrentSteerAngle:0.00},{bike.SteerInput:0.00},{bike.AssistWeight:0.00},{Mathf.Asin(Mathf.Clamp(nose.y, -1f, 1f)) * Mathf.Rad2Deg:0.0},{spin.x:0.00},{spin.y:0.00},{spin.z:0.00},{(f ? front.force : -1f):0},{(r ? rear.force : -1f):0},{(f ? front.collider.name : "-")},{(r ? rear.collider.name : "-")},{(f ? front.sidewaysSlip : 0f):0.00},{(r ? rear.sidewaysSlip : 0f):0.00},{Vector3.SignedAngle(Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up), Vector3.ProjectOnPlane(nose, Vector3.up), Vector3.up):0.0},{contacts.What},{contacts.Impulse:0},{bike.ThrottleInput:0.00},{bike.BrakeInput:0.00}");
         contacts.Clear();
+        if (mode == Mode.Auto)
+        {
+            trace.WriteLine(line);
+            trace.Flush();
+            return;
+        }
+        recent.Enqueue(line);
+        while (recent.Count > 600) recent.Dequeue();
+#endif
+    }
+
+    private void SaveFall(string why)
+    {
+#if UNITY_EDITOR
+        if (recent.Count == 0) return;
+        string file = Path.Combine(Application.dataPath, "..", "Logs", $"DownhillFall_{System.DateTime.Now:MMdd_HHmmss}.csv");
+        string text = $"# {why}\n{TraceHeader}\n" + string.Join("\n", recent) + "\n";
+        recent.Clear();
+        System.Threading.Tasks.Task.Run(() => File.WriteAllText(file, text, new System.Text.UTF8Encoding(true)));
 #endif
     }
 
