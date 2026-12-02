@@ -26,6 +26,12 @@ public class TractionDownhillRun : MonoBehaviour
     [SerializeField] private Key placeKey = Key.F7;
     // WheelCollider의 감쇠는 밟은 물체와의 상대 속도에 걸리고 당기는 쪽으로도 작용한다. 판자가 아래로 꺼질 때 바퀴가 차체를 끌어내려(하중 −8,700~
     // −14,000 N) 뒷바퀴가 뜨고, 앞바퀴로만 달리는 동안 기수가 돌아가 떨어졌다. 줄인 쪽은 16번 모두 건넜고 그대로는 16번 중 11번이었다.
+    // 추가 생성(20일차): 점프 직전에 방향을 고치던 회전이 공중에서도 그대로 남아 2.6초 동안 기수가 10.7°까지 돌았고, 착지 순간 타이어가 속도를
+    // 그쪽으로 꺾어(옆으로 초속 10 m) 착지면 밖으로 나갔다(낙석을 피한 뒤 130 km/h). 두 바퀴가 다 떠 있는 동안에만 기수를 날아가는 방향으로
+    // 맞춘다. 땅에서 같은 일을 하면 린·조향과 부딪혀 9번 모두 넘어졌다.
+    [Tooltip("공중에서 기수를 날아가는 방향으로 맞추는 세기(rad/s² per rad)와 감쇠.")]
+    [SerializeField] private float airHeadingGain = 12f;
+    [SerializeField] private float airHeadingDamping = 6f;
     [Tooltip("출렁다리·무너지는 길에서 서스펜션 감쇠에 곱하는 값.")]
     [SerializeField, Range(0.1f, 1f)] private float bridgeDamper = 0.35f;
 
@@ -55,7 +61,7 @@ public class TractionDownhillRun : MonoBehaviour
     private TractionRockfall rockfall;
     private readonly List<int> rockSpots = new List<int>(); // 바위가 떨어질 길 번호
     private int gapFrom, gapTo, bridgeFrom, bridgeTo; // 벽·다리가 차지하는 길 번호
-    private bool ready, finished, placeRequested, softened;
+    private bool ready, finished, placeRequested, softened, keyPlaced;
     private JointSpring frontSpring, rearSpring;
     private float startedAt, finishTime, fallenAt = -1f;
 
@@ -295,7 +301,7 @@ public class TractionDownhillRun : MonoBehaviour
         if (keyboard == null || !keyboard[placeKey].wasPressedThisFrame) return;
         // 골인한 뒤에는 처음부터 다시.
         if (finished) { finished = false; startedAt = Time.time; retries = 0; current = 0; }
-        placeRequested = true;
+        placeRequested = keyPlaced = true;
     }
 
     private void FixedUpdate()
@@ -303,7 +309,9 @@ public class TractionDownhillRun : MonoBehaviour
         if (!ready) return;
         if (placeRequested)
         {
-            placeRequested = false;
+            // 직접 누른 F7이 아니면(추락·휩쓸림·크래시 뒤 레이스 디렉터가 다시 세운 것도) 직전 기록을 남긴다.
+            if (mode == Mode.Manual && !keyPlaced) SaveFall($"{sections[current].Name} {(rockslide.Caught ? "휩쓸림" : fallenAt > 0f ? "추락" : "크래시")} {Time.time - startedAt:0.0}초");
+            placeRequested = keyPlaced = false;
             retries++;
             PlaceAt(current, 0f);
             return;
@@ -315,6 +323,7 @@ public class TractionDownhillRun : MonoBehaviour
         }
 
         rockslide.BikeNode = nearest;
+        if (!bike.IsGrounded && (nearest < gapFrom || nearest > gapTo)) AirHeading();
         Soften(nearest >= bridgeFrom && nearest <= bridgeTo);
         bool own = nearest >= gapFrom && nearest <= gapTo || nearest >= bridgeFrom && nearest <= bridgeTo;
         if (!own)
@@ -354,13 +363,18 @@ public class TractionDownhillRun : MonoBehaviour
         if (mode == Mode.Manual && !finished)
         {
             if ((body.position.y < sections[current].Low - 7f || rockslide.Caught) && fallenAt < 0f) fallenAt = Time.time;
-            if (fallenAt > 0f && Time.time - fallenAt > 0.8f)
-            {
-                SaveFall($"{sections[current].Name} {(rockslide.Caught ? "휩쓸림" : "추락")} {Time.time - startedAt:0.0}초");
-                placeRequested = true;
-            }
+            if (fallenAt > 0f && Time.time - fallenAt > 0.8f) placeRequested = true;
             else Trace(0, Time.time - startedAt);
         }
+    }
+
+    private void AirHeading()
+    {
+        Vector3 going = Vector3.ProjectOnPlane(body.linearVelocity, Vector3.up), nose = Vector3.ProjectOnPlane(bike.transform.forward, Vector3.up);
+        if (going.magnitude < 8f || nose.sqrMagnitude < 0.01f || balance.HasGivenUp) return;
+        float off = Vector3.SignedAngle(going, nose, Vector3.up) * Mathf.Deg2Rad;
+        float turn = Mathf.Clamp(-off * airHeadingGain - body.angularVelocity.y * airHeadingDamping, -8f, 8f);
+        body.AddTorque(Vector3.up * turn, ForceMode.Acceleration);
     }
 
     private void Soften(bool soft)
