@@ -22,6 +22,7 @@ public class TractionDownhillRun : MonoBehaviour
     [Tooltip("이음길 S자가 옆으로 비켜 가는 거리(m). 급한 쪽은 물체 구간 뒤 한 곳만.")]
     [SerializeField] private float sharpSway = 9f;
     [SerializeField] private float gentleSway = 5f;
+    [SerializeField] private float dirtSway = 9f;
     [Tooltip("벽·다리 밖의 길에서 가운데로 돌아오는 조향을 섞는 비율. 벽과 다리는 그 장면이 따로 돕는다. 힘은 더하지 않는다.")]
     [SerializeField, Range(0f, 1f)] private float steerAssist = 0.8f;
     [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
@@ -61,6 +62,7 @@ public class TractionDownhillRun : MonoBehaviour
     private float finaleUntil;
     private int current, nearest, retries;
     private TractionRockslide rockslide;
+    private GameObject lastRoad;
     private TractionRockfall rockfall;
     private readonly List<int> rockSpots = new List<int>(); // 바위가 떨어질 길 번호
     private int gapFrom, gapTo, bridgeFrom, bridgeTo, sharpFrom, sharpTo; // 벽·다리가 차지하는 길 번호
@@ -165,7 +167,10 @@ public class TractionDownhillRun : MonoBehaviour
         Section jumpSection = AddSection("협곡 점프", at + forward * 2f, forward, 0f, jump.ResetPieces);
         rockSpots.Add(path.Count + 7);
         rockSpots.Add(path.Count + 14);
-        at = Connector(at, forward, gentleSway);
+        // 흙길 S자(반경 약 64 m): 실제 μ 0.86에서 약 84 km/h를 넘으면 꼬리가 미끄러지고, 뒤의 아스팔트 진입로(55 m)에서 다시 붙잡는다.
+        // 완만한 S자(반경 115 m)로는 한계에 닿지 않았다(미끄럼 0.04~0.08, 린 약 20°).
+        at = Connector(at, forward, dirtSway);
+        Dirt(lastRoad);
         jump.Embed(at, forward, 55f, at.y - 14f);
         yield return null;
         yield return null;
@@ -268,6 +273,7 @@ public class TractionDownhillRun : MonoBehaviour
         mesh.RecalculateBounds();
 
         GameObject go = new GameObject("Road");
+        lastRoad = go;
         go.transform.SetParent(transform, false);
         Terrain terrain = Terrain.activeTerrain;
         if (terrain != null) go.layer = terrain.gameObject.layer;
@@ -284,6 +290,16 @@ public class TractionDownhillRun : MonoBehaviour
             pillar.transform.localScale = new Vector3(roadWidth * 0.5f, p.y, 1.5f);
             pillar.GetComponent<MeshRenderer>().sharedMaterial = material;
         }
+    }
+
+    // 추가 생성(20일차): 길 조각을 흙길로. 그립은 TractionSurfacePatch가 정한다(실제 μ 약 0.86, 아스팔트는 2.0 그대로).
+    private void Dirt(GameObject road)
+    {
+        road.name = "DirtRoad";
+        road.AddComponent<TractionSurfacePatch>();
+        Material dirt = new Material(material);
+        dirt.SetColor("_BaseColor", new Color(0.47f, 0.34f, 0.22f));
+        road.GetComponent<MeshRenderer>().sharedMaterial = dirt;
     }
 
     // 급한 S자 앞의 제동 표지 기둥(높이 3·2·1단). 바이크가 앞으로 숙이며 서는 모습이 여기서 보인다.
