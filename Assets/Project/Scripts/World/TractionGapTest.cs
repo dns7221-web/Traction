@@ -113,6 +113,9 @@ public class TractionGapTest : MonoBehaviour
         runUp = approach;
         runOut = departure;
         height = depth;
+        // 다운힐에서는 드리프트 부스트(상한 144 km/h)로 더 빨리 들어온다. 5 m 벽은 130 km/h를 넘으면 넘어갔다(사용자 주행). 시험에서 올라간
+        // 높이는 128 km/h 4.9 m, 132 km/h 5.8 m, 142 km/h 7.6 m였고 8 m 벽은 151 km/h에서 넘어갔다.
+        wallHeight = 11f;
     }
 
     public List<Vector3> Centerline
