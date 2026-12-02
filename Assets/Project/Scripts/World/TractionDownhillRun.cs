@@ -19,6 +19,9 @@ public class TractionDownhillRun : MonoBehaviour
     [SerializeField] private float connectorLength = 60f;
     [SerializeField] private float connectorDrop = 4f;
     [SerializeField] private float roadWidth = 16f;
+    [Tooltip("이음길 S자가 옆으로 비켜 가는 거리(m). 급한 쪽은 물체 구간 뒤 한 곳만.")]
+    [SerializeField] private float sharpSway = 9f;
+    [SerializeField] private float gentleSway = 5f;
     [Tooltip("벽·다리 밖의 길에서 가운데로 돌아오는 조향을 섞는 비율. 벽과 다리는 그 장면이 따로 돕는다. 힘은 더하지 않는다.")]
     [SerializeField, Range(0f, 1f)] private float steerAssist = 0.8f;
     [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
@@ -60,7 +63,7 @@ public class TractionDownhillRun : MonoBehaviour
     private TractionRockslide rockslide;
     private TractionRockfall rockfall;
     private readonly List<int> rockSpots = new List<int>(); // 바위가 떨어질 길 번호
-    private int gapFrom, gapTo, bridgeFrom, bridgeTo; // 벽·다리가 차지하는 길 번호
+    private int gapFrom, gapTo, bridgeFrom, bridgeTo, sharpFrom, sharpTo; // 벽·다리가 차지하는 길 번호
     private bool ready, finished, placeRequested, softened, keyPlaced;
     private JointSpring frontSpring, rearSpring;
     private float startedAt, finishTime, fallenAt = -1f;
@@ -124,22 +127,30 @@ public class TractionDownhillRun : MonoBehaviour
         // 2) 끊긴 길 벽 타기
         TractionGapTest gap = Child<TractionGapTest>("Gap");
         Section gapSection = AddSection("벽 타기", at + forward * 2f, forward, 0f, gap.ResetPieces);
-        rockSpots.Add(path.Count + 6); // 벽 앞은 자세를 잡을 거리(약 90 m)를 남긴다.
-        at = Connector(at, forward);
+        // 급한 S자(반경 약 41 m) — 브레이크로 70 km/h 남짓까지 줄이고 들어가야 한다. 이 이음길에는 낙석을 두지 않는다.
+        BrakeBoards(at, forward, 10f);
+        // 뒤 12 m는 곧게 — 벽 장면의 진입로는 폭 6 m라 누운 채 들어가면 떨어졌다.
+        sharpFrom = path.Count - 20; // 제동 표지(약 60 m 앞)부터
+        at = Connector(at, forward, sharpSway, 0.8f);
+        sharpTo = path.Count;
         gapSection.Low = at.y;
         gap.Embed(at, Mathf.Atan2(forward.z, forward.x), 45f, 35f, at.y - 12f);
         yield return null;
         yield return null;
-        gapFrom = path.Count - 2;
+        int gapStart = path.Count;
         path.AddRange(gap.Centerline);
         gapTo = path.Count + 1;
+        // 벽 장면이 스스로 돕기 시작하는 곳(진입로 약 28 m)까지는 이쪽 보조가 맡아 S자에서 나온 기울기를 펴고 줄을 맞춘다. 장면 첫머리에서
+        // 넘겼더니 S자 끝의 조향 보조 값이 그대로 남아 곧은 진입로에서 계속 돌았다(8번 중 6번 추락).
+        gapFrom = gapStart;
+        while (gapFrom < gapTo - 3 && Vector3.Distance(path[gapFrom], path[gapStart]) < 28f) gapFrom++;
         at = gap.EndPoint;
         forward = gap.EndForward;
 
         // 3) 출렁다리와 무너지는 길
         TractionBridgeTest bridge = Child<TractionBridgeTest>("Bridge");
         Section bridgeSection = AddSection("출렁다리", at + forward * 2f, forward, 0f, bridge.ResetPieces);
-        at = Connector(at, forward);
+        at = Connector(at, forward, -gentleSway);
         bridgeSection.Low = at.y;
         bridge.Embed(at, forward, 15f, 20f, at.y - 12f);
         yield return null;
@@ -154,7 +165,7 @@ public class TractionDownhillRun : MonoBehaviour
         Section jumpSection = AddSection("협곡 점프", at + forward * 2f, forward, 0f, jump.ResetPieces);
         rockSpots.Add(path.Count + 7);
         rockSpots.Add(path.Count + 14);
-        at = Connector(at, forward);
+        at = Connector(at, forward, gentleSway);
         jump.Embed(at, forward, 55f, at.y - 14f);
         yield return null;
         yield return null;
@@ -170,6 +181,7 @@ public class TractionDownhillRun : MonoBehaviour
         director.Respawned += OnRespawned;
         rockslide = Child<TractionRockslide>("Rockslide");
         rockslide.Setup(path, bike, bridgeFrom, bridgeTo, mode == Mode.Manual);
+        rockslide.SlowAt(sharpFrom, sharpTo);
         rockfall = Child<TractionRockfall>("Rockfall");
         rockfall.Setup(rockslide, bike, rockSpots, keyOffset, mode == Mode.Manual);
         PlaceAt(0, 0f);
@@ -209,14 +221,27 @@ public class TractionDownhillRun : MonoBehaviour
         return section;
     }
 
-    private Vector3 Connector(Vector3 from, Vector3 forward)
+    private Vector3 Connector(Vector3 from, Vector3 forward, float offset = 0f, float portion = 1f)
     {
-        Road(from, forward, connectorLength, connectorDrop);
-        return from + forward * connectorLength + Vector3.down * connectorDrop;
+        Road(from, forward, connectorLength, connectorDrop, 0f, offset, portion);
+        return from + forward * connectorLength + Vector3.Cross(Vector3.up, forward) * offset + Vector3.down * connectorDrop;
     }
 
-    // 곧은 길. drop만큼 부드럽게 내려간다.
-    private void Road(Vector3 from, Vector3 forward, float length, float drop, float wide = 0f)
+    // 추가 생성(20일차): 옆으로 offset만큼 비켜 가는 S자. 옆 위치 = offset × (u − sin 2πu ÷ 2π)라서 양 끝은 곧고(곡률 0) 방향도 처음과 같다.
+    // 가장 급한 곳의 반경은 (휘는 길이)² ÷ (2π × offset) — 48 m에 9 m면 약 41 m(눕기 한계 45°로 약 72 km/h), 60 m에 5 m면 약 115 m(감속 없이 120 km/h).
+    private static float Sway(float u) => u - Mathf.Sin(2f * Mathf.PI * u) / (2f * Mathf.PI);
+
+    // portion: 길의 앞쪽 이만큼 안에서 S자를 끝내고 나머지는 곧게 둔다.
+    private static Vector3 RoadPoint(Vector3 from, Vector3 forward, Vector3 right, float length, float drop, float offset, float u, out Vector3 along,
+                                     float portion = 1f)
+    {
+        float v = Mathf.Min(1f, u / portion);
+        along = (forward * length + right * (u < portion ? offset * (1f - Mathf.Cos(2f * Mathf.PI * v)) / portion : 0f)).normalized;
+        return from + forward * (length * u) + right * (offset * Sway(v)) + Vector3.down * (drop * Mathf.SmoothStep(0f, 1f, u));
+    }
+
+    // drop만큼 부드럽게 내려가는 길. offset이 0이 아니면 S자.
+    private void Road(Vector3 from, Vector3 forward, float length, float drop, float wide = 0f, float offset = 0f, float portion = 1f)
     {
         Vector3 right = Vector3.Cross(Vector3.up, forward);
         int count = Mathf.CeilToInt(length) + 1;
@@ -225,11 +250,12 @@ public class TractionDownhillRun : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             float u = i / (count - 1f);
-            Vector3 p = from + forward * (length * u) + Vector3.down * (drop * Mathf.SmoothStep(0f, 1f, u));
+            Vector3 p = RoadPoint(from, forward, right, length, drop, offset, u, out Vector3 along, portion);
+            Vector3 side = Vector3.Cross(Vector3.up, along);
             if (i % 2 == 0) path.Add(p);
             float half = (wide > 0f ? wide : roadWidth) * 0.5f;
-            vertices.Add(p - right * half);
-            vertices.Add(p + right * half);
+            vertices.Add(p - side * half);
+            vertices.Add(p + side * half);
             if (i == 0) continue;
             int b = i * 2;
             triangles.Add(b - 2); triangles.Add(b); triangles.Add(b + 1);
@@ -253,10 +279,33 @@ public class TractionDownhillRun : MonoBehaviour
             GameObject pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
             Destroy(pillar.GetComponent<Collider>());
             pillar.transform.SetParent(transform, true);
-            Vector3 p = from + forward * d + Vector3.down * (drop * Mathf.SmoothStep(0f, 1f, d / length) + 0.8f);
-            pillar.transform.SetPositionAndRotation(new Vector3(p.x, p.y * 0.5f, p.z), Quaternion.LookRotation(forward));
+            Vector3 p = RoadPoint(from, forward, right, length, drop, offset, d / length, out Vector3 along, portion) + Vector3.down * 0.8f;
+            pillar.transform.SetPositionAndRotation(new Vector3(p.x, p.y * 0.5f, p.z), Quaternion.LookRotation(along));
             pillar.transform.localScale = new Vector3(roadWidth * 0.5f, p.y, 1.5f);
             pillar.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+    }
+
+    // 급한 S자 앞의 제동 표지 기둥(높이 3·2·1단). 바이크가 앞으로 숙이며 서는 모습이 여기서 보인다.
+    private void BrakeBoards(Vector3 entry, Vector3 forward, float side)
+    {
+        Material white = new Material(material);
+        white.SetColor("_BaseColor", new Color(0.92f, 0.92f, 0.9f));
+        Material red = new Material(material);
+        red.SetColor("_BaseColor", new Color(0.8f, 0.12f, 0.1f));
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        for (int k = 3; k >= 1; k--)
+        {
+            Vector3 foot = entry - forward * (30f * k) + right * side;
+            for (int band = 0; band < k; band++)
+            {
+                GameObject piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(piece.GetComponent<Collider>());
+                piece.transform.SetParent(transform, true);
+                piece.transform.SetPositionAndRotation(foot + Vector3.up * (0.45f + band * 0.6f), Quaternion.LookRotation(forward));
+                piece.transform.localScale = new Vector3(0.9f, 0.55f, 0.15f);
+                piece.GetComponent<MeshRenderer>().sharedMaterial = band % 2 == 0 ? red : white;
+            }
         }
     }
 
@@ -481,17 +530,45 @@ public class TractionDownhillRun : MonoBehaviour
     {
         PathFrame(out float side, out float rate);
         float speed = Mathf.Max(2f, bike.ForwardSpeed);
-        float wanted = Mathf.Clamp(-1.2f * (side - offset) - 2f * rate, -5f, 5f);
+        // 수정(20일차): S자에서는 길이 휘는 만큼(v²κ)을 미리 더한다. 되먹임만으로는 반경 41 m에서 크게 뒤처진다.
+        // 벽 구간은 그 장면이 따로 돕고, 장면이 이어지는 자리의 꺾임이 튀지 않게 반경 35 m까지만 본다.
+        float bend = nearest >= gapFrom && nearest <= gapTo ? 0f : Mathf.Clamp(Curvature(nearest + 2), -1f / 35f, 1f / 35f);
+        float wanted = Mathf.Clamp(-1.2f * (side - offset) - 2f * rate, -5f, 5f) + speed * speed * bend;
         float steer = Mathf.Atan(wanted * bike.Wheelbase / (speed * speed)) * Mathf.Rad2Deg;
         return Mathf.Clamp(steer / Mathf.Max(0.2f, bike.SteerLimitFor(steer)), -1f, 1f);
+    }
+
+    // 길 번호 i에서 수평 곡률(1/m, 오른쪽으로 휘면 +).
+    private float Curvature(int i)
+    {
+        i = Mathf.Clamp(i, 2, path.Count - 3);
+        Vector3 a = path[i] - path[i - 2], b = path[i + 2] - path[i];
+        a.y = b.y = 0f;
+        float length = (a.magnitude + b.magnitude) * 0.5f;
+        return length < 0.1f ? 0f : Vector3.SignedAngle(a, b, Vector3.up) * Mathf.Deg2Rad / length;
+    }
+
+    // 앞 70 m 안의 코너를 보고 지금 낼 수 있는 속도(시험 조종용). 린 40°(tan 0.84)까지, 감속은 6 m/s².
+    private float CornerSpeed()
+    {
+        float best = float.PositiveInfinity;
+        for (int i = nearest; i < Mathf.Min(path.Count - 3, nearest + 35); i++)
+        {
+            float k = Mathf.Abs(Curvature(i));
+            if (k < 1e-4f) continue;
+            float corner = Mathf.Sqrt(9.81f * 0.84f / k), ahead = (i - nearest) * 2f;
+            best = Mathf.Min(best, Mathf.Sqrt(corner * corner + 2f * 6f * ahead));
+        }
+        return best;
     }
 
     // 0 = 길 가운데를 따라감, 1 = 좌우 키를 0.15초씩 톡톡(사람 흉내), 2 = 손 놓음, 3 = 손을 놓고 있다가 낙석만 피함.
     private void Drive(float targetSpeed, int driveStyle)
     {
         autoFollowing = driveStyle == 0;
+        if (nearest < gapFrom || nearest > gapTo) targetSpeed = Mathf.Min(targetSpeed, CornerSpeed());
         bike.AutopilotThrottle = Mathf.Clamp01((targetSpeed - bike.ForwardSpeed) * 0.6f);
-        bike.AutopilotBrake = bike.ForwardSpeed > targetSpeed + 2f ? 0.3f : 0f;
+        bike.AutopilotBrake = bike.ForwardSpeed > targetSpeed + 1f ? Mathf.Clamp((bike.ForwardSpeed - targetSpeed) * 0.25f, 0.3f, 1f) : 0f;
         if (driveStyle == 0) { bike.AutopilotSteer = FollowSteer(0f); return; }
         if (driveStyle == 2) { bike.AutopilotSteer = 0f; return; }
         PathFrame(out float side, out float rate);

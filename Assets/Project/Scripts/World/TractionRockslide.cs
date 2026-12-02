@@ -58,7 +58,7 @@ public class TractionRockslide : MonoBehaviour
     private Texture2D dustTexture;
     private Camera mirror;
     private GUIStyle style;
-    private int slowFrom, slowTo;
+    private int slowFrom, slowTo, cornerFrom = -1, cornerTo = -1;
     private bool active, rolling, stopped, showView, pouring;
     private float lipAt;
     private float front, speed, waited;
@@ -123,6 +123,13 @@ public class TractionRockslide : MonoBehaviour
     }
 
     public void Finish() => stopped = true;
+
+    // 추가 생성(20일차): 브레이크를 잡아야 하는 급한 S자. 산사태도 다리에서처럼 덜 빨리 온다 — 안 그러면 85 km/h로 달리면 S자에서 늘 잡혔다(3/3).
+    public void SlowAt(int from, int to)
+    {
+        cornerFrom = from;
+        cornerTo = to;
+    }
 
     // 마지막 장면: 협곡 앞까지 쫓아온 산사태가 그대로 협곡으로 쏟아진다.
     public void Pour(Vector3 lip)
@@ -266,7 +273,7 @@ public class TractionRockslide : MonoBehaviour
             want = baseSpeed;
             if (Gap > farGap) want = Mathf.Max(want, going);
             else if (Gap < nearGap) want = Mathf.Min(want, Mathf.Max(minSpeed, going * 0.95f));
-            if (BikeNode >= slowFrom && BikeNode <= slowTo) want *= bridgeScale;
+            if (BikeNode >= slowFrom && BikeNode <= slowTo || BikeNode >= cornerFrom && BikeNode <= cornerTo) want *= bridgeScale;
         }
         speed = pouring ? pourSpeed : Mathf.MoveTowards(speed, want, 14f * Time.fixedDeltaTime);
         if (!pouring) front += speed * Time.fixedDeltaTime;
