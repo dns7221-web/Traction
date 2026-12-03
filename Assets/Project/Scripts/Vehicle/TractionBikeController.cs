@@ -78,6 +78,13 @@ public class TractionBikeController : MonoBehaviour
     // 45, which the bike slammed into and fell straight over. Real riders do steer this little.
     [SerializeField] private float maxCorneringLean = 45f;
     [SerializeField] private float steerSmoothing = 8f;
+    // 추가 생성(20일차): 키보드 조향 입력을 서서히 올린다(옛 Input Manager의 sensitivity·gravity와 같은 일 — 새 Input System에는 없다).
+    // 키는 0 아니면 1이라 누르는 순간 그 속도의 최대 린(약 43°)으로 꺾였다. 조향 보조를 끈 뒤 점프 진입로·출렁다리 앞에서 크게 휘청이다
+    // 기운 채 들어가 떨어진 기록 2건. 톡 치면 조금, 누르고 있으면 끝까지 눕는다.
+    [Tooltip("키를 누르고 있을 때 조향 입력이 0에서 1까지 오르는 빠르기(1/초).")]
+    [SerializeField] private float keySteerRise = 2.5f;
+    [Tooltip("키를 떼거나 반대 키를 누를 때 0으로 돌아오는 빠르기(1/초).")]
+    [SerializeField] private float keySteerReturn = 6f;
 
     [Header("Drift Assist (Left Shift)")]
     // 추가 생성: 명조(Wuthering Waves) 바이크의 드리프트-부스트를 참고한 라이더 기술.
@@ -281,9 +288,12 @@ public class TractionBikeController : MonoBehaviour
             return;
         }
 
-        steerInput = 0f;
-        if (kb.aKey.isPressed) steerInput -= 1f;
-        if (kb.dKey.isPressed) steerInput += 1f;
+        float keyTarget = 0f;
+        if (kb.aKey.isPressed) keyTarget -= 1f;
+        if (kb.dKey.isPressed) keyTarget += 1f;
+        // 떼거나 반대로 누를 때는 0까지 빨리, 0에서 키 쪽으로는 천천히.
+        bool easing = keyTarget * steerInput < 0f || Mathf.Abs(keyTarget) < Mathf.Abs(steerInput);
+        steerInput = Mathf.MoveTowards(steerInput, keyTarget, (easing ? keySteerReturn : keySteerRise) * Time.deltaTime);
 
         if (kb.rKey.wasPressedThisFrame)
         {
