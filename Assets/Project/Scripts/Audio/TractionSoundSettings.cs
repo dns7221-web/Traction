@@ -109,6 +109,32 @@ public class TractionSoundSettings : MonoBehaviour
     private void LateUpdate()
     {
         if (open) Time.timeScale = 0f;
+        UpdateSlowFilter(); // 추가 생성(20일차)
+    }
+
+    // 추가 생성(20일차): 느린 화면 소리 — 배속이 느려지면(낙석·점프·크래시 연출) 듣는 쪽(AudioListener)에 유니티 내장
+    //   AudioLowPassFilter를 걸어 높은 소리를 깎는다(먹먹하게). 녹음 분석에서 0.3·0.45배속 동안 소리가 평소와 같았다.
+    //   이 창을 열어 멈춘 동안(배속 0)은 열기 전 배속으로 본다 — 소리를 들으며 크기를 맞추는데 먹먹해지면 안 된다.
+    //   차단 주파수는 로그로 옮긴다(귀는 주파수를 비율로 느낀다): 0.95배속 이상 22 kHz(꺼진 것과 같음) ~ 0.3배속 900 Hz.
+    private AudioLowPassFilter slowFilter;
+    private const float SlowCutoff = 900f;
+    private const float OpenCutoff = 22000f;
+
+    private void UpdateSlowFilter()
+    {
+        if (slowFilter == null)
+        {
+            AudioListener listener = FindAnyObjectByType<AudioListener>();
+            if (listener == null) return;
+            slowFilter = listener.GetComponent<AudioLowPassFilter>();
+            if (slowFilter == null) slowFilter = listener.gameObject.AddComponent<AudioLowPassFilter>();
+            slowFilter.cutoffFrequency = OpenCutoff;
+        }
+        float scale = open ? resumeScale : Time.timeScale;
+        float t = Mathf.InverseLerp(0.3f, 0.95f, scale);
+        float target = Mathf.Exp(Mathf.Lerp(Mathf.Log(SlowCutoff), Mathf.Log(OpenCutoff), t));
+        // 배속은 한 프레임에 바뀌므로 0.1초쯤에 걸쳐 따라가게 해 "뚝" 바뀌는 소리를 막는다(실제 시간 기준).
+        slowFilter.cutoffFrequency = Mathf.Lerp(slowFilter.cutoffFrequency, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 10f));
     }
 
     // 창을 열면 커서를 풀어 슬라이더를 끌 수 있게 하고, 닫으면 다시 잠가 마우스로 카메라를 돌리게 한다.

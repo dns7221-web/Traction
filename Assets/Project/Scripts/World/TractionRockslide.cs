@@ -80,8 +80,10 @@ public class TractionRockslide : MonoBehaviour
     // 추가 생성(20일차): 산사태가 얼마나 가까운지 0~1(ThreatFar 밖 0, ThreatNear 안 1, 1.5/초로 부드럽게). 굉음 크기와
     // 음악 줄이기(TractionDownhillRun)가 같이 쓴다 — 하나의 값으로 "가까워질수록 굉음이 음악을 덮는" 연출을 맞춘다.
     public float Threat { get; private set; }
-    private const float ThreatFar = 70f;
-    private const float ThreatNear = 12f;
+    // 수정(20일차): 70·12 m → 30·6 m. 녹음 분석에서 산사태가 거의 내내 10~15 m에 붙어 있어(영상 긴장감용 따라붙기) 70·12 m 기준으로는
+    //   12초부터 끝까지 굉음 최대·음악 최소로 다시 평평했다. 실제로 머무는 범위 안에서 크기가 갈리게 한다.
+    private const float ThreatFar = 30f;
+    private const float ThreatNear = 6f;
     public float SmallestGap { get; private set; }
     public bool Caught { get; private set; }
 
@@ -213,8 +215,10 @@ public class TractionRockslide : MonoBehaviour
             rocks.Add(new Rock { Body = rock, Radius = r, Lag = Random.Range(0f, depth), Side = Random.Range(-spread, spread) });
             // 추가 생성(20일차): 튈 때 충돌음. 큰 바위는 무거운 소리를 낮게, 작은 것은 가벼운 소리를 높게.
             float size = Mathf.InverseLerp(radius.x, radius.y, r);
+            // 수정(20일차): 뒤에서 구르는 산사태 바위는 0.5배, 3 m/s 넘게 부딪힐 때만, 바위마다 0.4초에 한 번 — 녹음 분석에서
+            //   1초에 5~10번씩 끝없이 깔려 눈앞의 낙석 소리가 묻혔다. 굴러오는 소리는 굉음이 맡는다.
             go.AddComponent<TractionImpactSound>().Set(size > 0.4f ? TractionImpactAudio.Kind.RockHeavy : TractionImpactAudio.Kind.RockLight,
-                                                       Mathf.Lerp(1.15f, 0.8f, size));
+                                                       Mathf.Lerp(1.15f, 0.8f, size), 0.5f, 3f, 0.4f);
         }
     }
 
@@ -275,7 +279,7 @@ public class TractionRockslide : MonoBehaviour
         rumble.transform.position = path[node] + Vector3.up * 2f;
         // 수정(20일차): 크기를 3D 거리 감쇠에 맡기지 않고 Threat로 직접 — 사용자 화면 녹화 분석에서 산사태가 56 m일 때와 15 m일 때
         //   전체 크기가 같았다(거리 감쇠로는 +4 dB뿐이라 음악·엔진에 묻힘). 멀면 0.15배로 깔리고 12 m 안이면 최대,
-        //   제곱이라 가까워질수록 급하게 커진다(56 m 0.2 · 40 m 0.38 · 20 m 0.78 — 약 14 dB 폭).
+        //   제곱이라 가까워질수록 급하게 커진다(30·6 m 기준: 20 m 0.3 · 15 m 0.48 · 10 m 0.74 · 6 m 1 — 약 16 dB 폭).
         float want = sounding ? Mathf.Lerp(0.15f, 1f, Threat * Threat) * Mathf.Lerp(0.8f, 1f, Mathf.InverseLerp(0f, baseSpeed, speed)) : 0f;
         // 커질 때는 1초, 잦아들 때는 3초에 걸쳐(다시 서면 Begin이 rolling을 끄므로 서서히 사라진다).
         rumble.volume = Mathf.MoveTowards(rumble.volume, want, Time.fixedDeltaTime * (want > rumble.volume ? 1f : 0.33f));

@@ -17,14 +17,22 @@ public class TractionImpactSound : MonoBehaviour
 
     private TractionImpactAudio.Kind kind;
     private float pitch = 1f;
+    // 추가 생성(20일차): 강체마다 다르게 — 크기 배율, 소리를 내는 최소 속도 변화, 다시 낼 때까지 기다리는 시간.
+    private float volumeScale = 1f;
+    private float minSpeed = MinSpeed;
+    private float cooldown = Cooldown;
     private float nextTime;
     private Rigidbody body;
 
     // 바위를 만드는 쪽이 종류와 높낮이(큰 바위는 낮게)를 정해 준다.
-    public void Set(TractionImpactAudio.Kind soundKind, float soundPitch)
+    // 수정(20일차): 크기 배율·최소 속도 변화·기다림을 고를 수 있게(산사태 바위는 작게·드물게).
+    public void Set(TractionImpactAudio.Kind soundKind, float soundPitch, float scale = 1f, float soundMinSpeed = MinSpeed, float soundCooldown = Cooldown)
     {
         kind = soundKind;
         pitch = soundPitch;
+        volumeScale = scale;
+        minSpeed = soundMinSpeed;
+        cooldown = soundCooldown;
     }
 
     private void Awake()
@@ -36,9 +44,9 @@ public class TractionImpactSound : MonoBehaviour
     {
         if (body == null || Time.time < nextTime || collision.contactCount == 0) return;
         float speedChange = collision.impulse.magnitude / body.mass;
-        if (speedChange < MinSpeed) return;
-        nextTime = Time.time + Cooldown;
-        float strength = Mathf.InverseLerp(MinSpeed, FullSpeed, speedChange);
-        TractionImpactAudio.Play(kind, collision.GetContact(0).point, strength, pitch * Random.Range(0.93f, 1.07f));
+        if (speedChange < minSpeed) return;
+        nextTime = Time.time + cooldown;
+        float strength = Mathf.InverseLerp(minSpeed, FullSpeed, speedChange);
+        TractionImpactAudio.Play(kind, collision.GetContact(0).point, strength, pitch * Random.Range(0.93f, 1.07f), volumeScale);
     }
 }

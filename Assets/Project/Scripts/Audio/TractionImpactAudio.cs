@@ -45,10 +45,11 @@ public class TractionImpactAudio : MonoBehaviour
     }
 
     // 충돌 자리에서 소리를 한 번 낸다. strength 0~1(충돌 세기), pitch는 크기(큰 바위는 낮게)와 흔들림을 곱한 값.
-    public static void Play(Kind kind, Vector3 point, float strength, float pitch)
+    // 수정(20일차): scale — 강체별 크기 배율(산사태 바위 0.5).
+    public static void Play(Kind kind, Vector3 point, float strength, float pitch, float scale = 1f)
     {
         if (instance == null) return;
-        instance.Spawn(kind, point, strength, pitch);
+        instance.Spawn(kind, point, strength, pitch, scale);
     }
 
     private void Awake()
@@ -76,11 +77,11 @@ public class TractionImpactAudio : MonoBehaviour
         }
     }
 
-    private void Spawn(Kind kind, Vector3 point, float strength, float pitch)
+    private void Spawn(Kind kind, Vector3 point, float strength, float pitch, float scale)
     {
         AudioClip[] set = clips[(int)kind];
         if (set.Length == 0) return;
-        float volume = Mathf.Lerp(0.2f, 1f, strength);
+        float volume = Mathf.Lerp(0.2f, 1f, strength) * scale;
         float minDistance = MinDistances[(int)kind];
         float heard = volume * Audibility(point, minDistance);
         if (heard < MinHeard) return;
