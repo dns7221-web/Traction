@@ -94,14 +94,49 @@ public class TractionDownhillRun : MonoBehaviour
         int value = UnityEditor.SessionState.GetInt(SessionKey, 0);
         if (value == 0) return;
         UnityEditor.SessionState.SetInt(SessionKey, 0);
+        Launch((Mode)value);
+    }
+#endif
 
+    // 추가 생성(20일차): 그냥 Play를 누르면 다운힐(직접 타기)로 시작한다 — 대표 맵(사용자 결정). 빌드에서도 같다.
+    // 에디터에서는 Tools > Traction > Play Starts Downhill로 끌 수 있다(끄면 예전처럼 능선 서킷).
+    public const string DefaultKey = "Traction.PlayStartsDownhill";
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void BootByDefault()
+    {
+#if UNITY_EDITOR
+        if (!UnityEditor.EditorPrefs.GetBool(DefaultKey, true)) return;
+#endif
+        new GameObject("DownhillDefaultStart").AddComponent<DefaultStart>();
+    }
+
+    // Tools 메뉴의 다른 시험(벽·점프·완주 시험 등)은 같은 순간(AfterSceneLoad)에 자기 오브젝트를 만드는데, 그 순서는 정해져 있지 않다.
+    // 그래서 한 단계 미뤄(Start) 아무 시험도 없고 레이스 씬(레이스 디렉터가 있음)일 때만 다운힐을 띄운다.
+    private sealed class DefaultStart : MonoBehaviour
+    {
+        private void Start()
+        {
+            bool busy = FindAnyObjectByType<TractionRaceDirector>() == null
+                        || FindAnyObjectByType<TractionDownhillRun>() != null || FindAnyObjectByType<TractionLapTest>() != null
+                        || FindAnyObjectByType<TractionWallTest>() != null || FindAnyObjectByType<TractionObstacleTest>() != null
+                        || FindAnyObjectByType<TractionGapTest>() != null || FindAnyObjectByType<TractionBridgeTest>() != null
+                        || FindAnyObjectByType<TractionJumpTest>() != null || FindAnyObjectByType<TractionSurfaceZone>() != null
+                        || FindAnyObjectByType<TractionRideRecorder>() != null || FindAnyObjectByType<TractionBodyShakeTrace>() != null;
+            if (!busy) Launch(Mode.Manual);
+            Destroy(gameObject);
+        }
+    }
+
+    // 수정(20일차): 메뉴로 띄울 때와 그냥 Play일 때가 같은 길을 쓰도록 나눴다.
+    private static void Launch(Mode mode)
+    {
         foreach (TractionPhysicsProbe probe in FindObjectsByType<TractionPhysicsProbe>(FindObjectsSortMode.None))
         {
             probe.enabled = false;
         }
-        new GameObject("TractionDownhillRun (auto)").AddComponent<TractionDownhillRun>().mode = (Mode)value;
+        new GameObject("TractionDownhillRun (auto)").AddComponent<TractionDownhillRun>().mode = mode;
     }
-#endif
 
     private IEnumerator Start()
     {

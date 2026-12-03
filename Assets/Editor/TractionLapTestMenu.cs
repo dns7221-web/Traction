@@ -149,6 +149,22 @@ public static class TractionLapTestMenu
         TractionDownhillRun.RequestRun(mode);
     }
 
+    // 추가 생성(20일차): 그냥 Play를 누르면 다운힐로 시작할지(기본 켬, 체크 표시). 끄면 예전처럼 능선 서킷을 탄다.
+    private const string PlayDownhillMenu = "Tools/Traction/Play Starts Downhill";
+
+    [MenuItem(PlayDownhillMenu)]
+    public static void TogglePlayDownhill()
+    {
+        EditorPrefs.SetBool(TractionDownhillRun.DefaultKey, !EditorPrefs.GetBool(TractionDownhillRun.DefaultKey, true));
+    }
+
+    [MenuItem(PlayDownhillMenu, true)]
+    public static bool TogglePlayDownhillCheck()
+    {
+        Menu.SetChecked(PlayDownhillMenu, EditorPrefs.GetBool(TractionDownhillRun.DefaultKey, true));
+        return !EditorApplication.isPlaying;
+    }
+
     // 추가 생성(17일차): 차체 잔진동 기록(TractionBodyShakeTrace). Play 전에 누르면 Play에 들어가며 붙고, Play 중에 누르면 바로 붙는다.
     // 직진 구간 8초를 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt에 남긴다. 노면 메시를 깔기 전/후를 같은 숫자로 비교하려는 것이다.
     [MenuItem("Tools/Traction/Record Body Shake")]
