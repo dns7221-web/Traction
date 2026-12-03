@@ -304,7 +304,8 @@ public class TractionSurfaceZone : MonoBehaviour
         meshRenderer.sharedMaterial = material;
     }
 
-    private static TerrainLayer FindLayer(string keyword)
+    // 수정(20일차): 다운힐 흙길도 같은 텍스처를 쓰도록 internal로.
+    internal static TerrainLayer FindLayer(string keyword)
     {
         Terrain terrain = Terrain.activeTerrain;
         if (terrain == null || terrain.terrainData == null) return null;

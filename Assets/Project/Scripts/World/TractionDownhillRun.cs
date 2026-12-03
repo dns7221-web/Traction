@@ -299,7 +299,29 @@ public class TractionDownhillRun : MonoBehaviour
         road.name = "DirtRoad";
         road.AddComponent<TractionSurfacePatch>();
         Material dirt = new Material(material);
-        dirt.SetColor("_BaseColor", new Color(0.66f, 0.46f, 0.24f)); // 밝은 황토색 — 아스팔트(짙은 회색)와 한눈에 구분되게.
+        dirt.SetFloat("_Smoothness", 0f);
+        // 수정(20일차): 색만 칠하면 갈색 아스팔트처럼 보여서(사용자 확인) 지형의 흙 레이어 텍스처를 입힌다.
+        // 길 메시에는 UV가 없어서 위에서 내려다본 좌표(x, z)를 타일 크기로 나눠 붙인다(TractionSurfaceZone과 같은 방식).
+        TerrainLayer layer = TractionSurfaceZone.FindLayer("Dirt");
+        if (layer != null && layer.diffuseTexture != null)
+        {
+            Vector2 tile = layer.tileSize.x > 0.01f && layer.tileSize.y > 0.01f ? layer.tileSize : new Vector2(4f, 4f);
+            Mesh mesh = road.GetComponent<MeshFilter>().sharedMesh;
+            Vector3[] vertices = mesh.vertices;
+            Vector2[] uvs = new Vector2[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 world = road.transform.TransformPoint(vertices[i]);
+                uvs[i] = new Vector2(world.x / tile.x, world.z / tile.y);
+            }
+            mesh.uv = uvs;
+            dirt.SetTexture("_BaseMap", layer.diffuseTexture);
+            dirt.SetColor("_BaseColor", Color.white);
+        }
+        else
+        {
+            dirt.SetColor("_BaseColor", new Color(0.66f, 0.46f, 0.24f)); // 텍스처가 없으면 밝은 황토색.
+        }
         road.GetComponent<MeshRenderer>().sharedMaterial = dirt;
     }
 
