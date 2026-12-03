@@ -447,6 +447,7 @@ public class TractionDownhillRun : MonoBehaviour
     private void FixedUpdate()
     {
         if (!ready) return;
+        DuckMusic(); // 추가 생성(20일차)
         if (placeRequested)
         {
             // 직접 누른 F7이 아니면(추락·휩쓸림·크래시 뒤 레이스 디렉터가 다시 세운 것도) 직전 기록을 남긴다.
@@ -770,6 +771,7 @@ public class TractionDownhillRun : MonoBehaviour
         }
         AudioSource first = MusicSource(intro, false);
         AudioSource rest = MusicSource(loop, true);
+        music = new[] { first, rest };
         // 지금 바로 걸면 첫 버퍼에 못 맞춰 앞이 잘릴 수 있어 0.1초 뒤로 잡는다.
         double at = AudioSettings.dspTime + 0.1;
         first.PlayScheduled(at);
@@ -787,9 +789,22 @@ public class TractionDownhillRun : MonoBehaviour
         source.spatialBlend = 0f;
         source.priority = 0;
         // 수정(20일차): 원곡이 크게 마스터링돼 있어(평균 −14 dBFS, 효과음보다 9~11 dB 큼) 슬라이더 20%에서도 컸다(사용자). 기본을 0.4배(−8 dB)로.
-        source.volume = 0.4f;
+        source.volume = MusicLevel;
         TractionSoundSettings.Route(source, TractionSoundSettings.Channel.Music);
         return source;
+    }
+
+    // 추가 생성(20일차): 음악 줄이기 — 산사태가 가까울수록(Threat 0~1) 음악을 0.4 → 0.12배(−10 dB)로 내려 굉음이 앞에 나오게 한다.
+    //   믹서 그룹 볼륨(노출 파라미터)은 소리 설정 슬라이더가 쓰므로 건드리지 않고 음악 소리원의 볼륨만 바꾼다.
+    private AudioSource[] music;
+    private const float MusicLevel = 0.4f;
+    private const float MusicDucked = 0.12f;
+
+    private void DuckMusic()
+    {
+        if (music == null || rockslide == null) return;
+        float level = Mathf.Lerp(MusicLevel, MusicDucked, rockslide.Threat);
+        foreach (AudioSource source in music) source.volume = level;
     }
 
     private static void Report(string line)

@@ -76,6 +76,12 @@ public class TractionRockslide : MonoBehaviour
     // 바이크가 지금 있는 길 번호. 다운힐이 매 스텝 넣는다.
     public int BikeNode { get; set; }
     public float Gap { get; private set; }
+
+    // 추가 생성(20일차): 산사태가 얼마나 가까운지 0~1(ThreatFar 밖 0, ThreatNear 안 1, 1.5/초로 부드럽게). 굉음 크기와
+    // 음악 줄이기(TractionDownhillRun)가 같이 쓴다 — 하나의 값으로 "가까워질수록 굉음이 음악을 덮는" 연출을 맞춘다.
+    public float Threat { get; private set; }
+    private const float ThreatFar = 70f;
+    private const float ThreatNear = 12f;
     public float SmallestGap { get; private set; }
     public bool Caught { get; private set; }
 
@@ -243,7 +249,8 @@ public class TractionRockslide : MonoBehaviour
         rumble.volume = 0f;
         // 수정(20일차): 잘 안 들렸다(사용자). 30 m 안은 최대 크기(전에는 12 m)로, 20%는 거리와 상관없이 깔리게(2D 섞기) —
         //   산사태는 보통 20~80 m 뒤라 12 m 기준이면 0.15~0.6배였다.
-        rumble.spatialBlend = 0.8f;
+        // 수정(20일차, 같은 날 두 번째): 크기는 이제 Threat가 직접 정하므로 3D는 반만 — 방향(뒤에서 온다)만 남긴다.
+        rumble.spatialBlend = 0.5f;
         rumble.rolloffMode = AudioRolloffMode.Logarithmic;
         rumble.minDistance = 30f;
         rumble.maxDistance = 400f;
@@ -257,13 +264,19 @@ public class TractionRockslide : MonoBehaviour
     // 추가 생성(20일차): 굉음을 앞머리 자리로 옮기고, 굴러가는 동안만 낸다. 빨리 쫓아올수록 조금 더 크고 높게.
     private void UpdateRumble()
     {
+        bool sounding = rolling && (!stopped || pouring);
+        // 협곡으로 쏟아지는 마지막 장면은 거리와 상관없이 0.7(음악도 그만큼 물러난다).
+        float threat = !sounding ? 0f : pouring ? 0.7f : Mathf.InverseLerp(ThreatFar, ThreatNear, Gap);
+        Threat = Mathf.MoveTowards(Threat, threat, Time.fixedDeltaTime * 1.5f);
         if (rumble == null) return;
         int node = System.Array.BinarySearch(distance, Mathf.Max(0f, front));
         if (node < 0) node = ~node;
         node = Mathf.Clamp(node, 0, path.Count - 1);
         rumble.transform.position = path[node] + Vector3.up * 2f;
-        bool sounding = rolling && (!stopped || pouring);
-        float want = sounding ? Mathf.Lerp(0.6f, 1f, Mathf.InverseLerp(0f, baseSpeed, speed)) : 0f;
+        // 수정(20일차): 크기를 3D 거리 감쇠에 맡기지 않고 Threat로 직접 — 사용자 화면 녹화 분석에서 산사태가 56 m일 때와 15 m일 때
+        //   전체 크기가 같았다(거리 감쇠로는 +4 dB뿐이라 음악·엔진에 묻힘). 멀면 0.15배로 깔리고 12 m 안이면 최대,
+        //   제곱이라 가까워질수록 급하게 커진다(56 m 0.2 · 40 m 0.38 · 20 m 0.78 — 약 14 dB 폭).
+        float want = sounding ? Mathf.Lerp(0.15f, 1f, Threat * Threat) * Mathf.Lerp(0.8f, 1f, Mathf.InverseLerp(0f, baseSpeed, speed)) : 0f;
         // 커질 때는 1초, 잦아들 때는 3초에 걸쳐(다시 서면 Begin이 rolling을 끄므로 서서히 사라진다).
         rumble.volume = Mathf.MoveTowards(rumble.volume, want, Time.fixedDeltaTime * (want > rumble.volume ? 1f : 0.33f));
         rumble.pitch = Mathf.Lerp(0.9f, 1.05f, Mathf.InverseLerp(0f, baseSpeed * 1.5f, speed));

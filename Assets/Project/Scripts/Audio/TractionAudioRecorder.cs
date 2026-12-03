@@ -5,7 +5,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// 추가 생성(20일차): 소리 녹음기(진단 도구) — Play 중 F10으로 켜고 끈다.
+// 추가 생성(20일차): 소리 녹음기(진단 도구) — Play 중 F8로 켜고 끈다(수정: 처음엔 F8이었는데 윈도우에서 F8은 메뉴 막대를 여는 키라 에디터가 거의 멈췄다).
 //
 // 무엇을 남기나(프로젝트 Logs/ 폴더):
 //   - AudioRec_시각.wav: 듣는 쪽(AudioListener)이 스피커로 내보내는 최종 소리 그대로(믹서·3D 감쇠·슬라이더가 다 걸린 뒤).
@@ -86,7 +86,7 @@ public class TractionAudioRecorder : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard.f10Key.wasPressedThisFrame)
+        if (keyboard != null && keyboard.f8Key.wasPressedThisFrame)
         {
             if (capture == null) Begin();
             else End();
@@ -123,7 +123,7 @@ public class TractionAudioRecorder : MonoBehaviour
         rows.AppendLine("# 슬라이더(전체·오토바이·효과음·배경음악) " + string.Join(" ", Sliders()));
         rows.AppendLine("t,section,kmh,timescale,bike_gain,bike_n,sfx_gain,sfx_n,music_gain,music_n,direct_gain,direct_n,rumble_gain,rumble_dist,impact_voices,impact_new");
         nextRow = 0f;
-        Show("● 소리 녹음 중 — F10으로 끝");
+        Show("● 소리 녹음 중 — F8으로 끝");
     }
 
     // 녹음을 멈추고 WAV·CSV를 쓴다. 쓰는 동안 한 번 멈칫하지만 녹음이 끝난 뒤라 상관없다.
