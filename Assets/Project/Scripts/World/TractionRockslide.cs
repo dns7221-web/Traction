@@ -70,6 +70,8 @@ public class TractionRockslide : MonoBehaviour
     private float grace;
     private float lipAt;
     private float front, speed, waited;
+    // 추가 생성(20일차): 산사태 굉음(앞머리를 따라다니는 3D 반복 소리).
+    private AudioSource rumble;
 
     // 바이크가 지금 있는 길 번호. 다운힐이 매 스텝 넣는다.
     public int BikeNode { get; set; }
@@ -114,6 +116,9 @@ public class TractionRockslide : MonoBehaviour
         if (!showView) return;
         BuildDust();
         BuildMirror();
+        // 추가 생성(20일차): 소리는 직접 탈 때(showView)만 — 자동 시험은 조용히.
+        BuildRumble();
+        TractionImpactAudio.Prepare();
     }
 
     // 지금 선 자리 뒤에서 다시 시작한다. restart = 떨어져서 다시 선 것(처음 출발은 false).
@@ -200,6 +205,10 @@ public class TractionRockslide : MonoBehaviour
             rock.interpolation = RigidbodyInterpolation.Interpolate;
             rock.maxDepenetrationVelocity = 4f;
             rocks.Add(new Rock { Body = rock, Radius = r, Lag = Random.Range(0f, depth), Side = Random.Range(-spread, spread) });
+            // 추가 생성(20일차): 튈 때 충돌음. 큰 바위는 무거운 소리를 낮게, 작은 것은 가벼운 소리를 높게.
+            float size = Mathf.InverseLerp(radius.x, radius.y, r);
+            go.AddComponent<TractionImpactSound>().Set(size > 0.4f ? TractionImpactAudio.Kind.RockHeavy : TractionImpactAudio.Kind.RockLight,
+                                                       Mathf.Lerp(1.15f, 0.8f, size));
         }
     }
 
@@ -217,6 +226,45 @@ public class TractionRockslide : MonoBehaviour
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         return mesh;
+    }
+
+    // 추가 생성(20일차): 산사태 굉음 — ComfyUI Stable Audio Open으로 만든 16초 소리를 끝과 처음을 겹쳐 이음매 없는 반복으로 만든 것.
+    //   3D 소리를 산사태 앞머리 자리에 두면 거리 감쇠(Logarithmic: minDistance 밖에서는 거리에 반비례)가 "가까워질수록 커지는" 긴장감을
+    //   따로 계산 없이 만들어 준다. 듣는 쪽은 카메라라서 산사태가 80 m 뒤면 약 0.15배, 15 m 뒤면 거의 최대.
+    private void BuildRumble()
+    {
+        AudioClip clip = Resources.Load<AudioClip>("Sfx/RockslideRumble");
+        if (clip == null) return;
+        GameObject go = new GameObject("RockslideRumble");
+        go.transform.SetParent(transform, false);
+        rumble = go.AddComponent<AudioSource>();
+        rumble.clip = clip;
+        rumble.loop = true;
+        rumble.volume = 0f;
+        rumble.spatialBlend = 1f;
+        rumble.rolloffMode = AudioRolloffMode.Logarithmic;
+        rumble.minDistance = 12f;
+        rumble.maxDistance = 400f;
+        rumble.dopplerLevel = 0f;
+        rumble.spread = 120f; // 넓게 퍼져 들리게(한 점에서 나는 소리가 아니라 비탈 전체가 무너지는 소리)
+        rumble.priority = 16;
+        TractionSoundSettings.Route(rumble, TractionSoundSettings.Channel.Sfx);
+        rumble.Play();
+    }
+
+    // 추가 생성(20일차): 굉음을 앞머리 자리로 옮기고, 굴러가는 동안만 낸다. 빨리 쫓아올수록 조금 더 크고 높게.
+    private void UpdateRumble()
+    {
+        if (rumble == null) return;
+        int node = System.Array.BinarySearch(distance, Mathf.Max(0f, front));
+        if (node < 0) node = ~node;
+        node = Mathf.Clamp(node, 0, path.Count - 1);
+        rumble.transform.position = path[node] + Vector3.up * 2f;
+        bool sounding = rolling && (!stopped || pouring);
+        float want = sounding ? Mathf.Lerp(0.6f, 1f, Mathf.InverseLerp(0f, baseSpeed, speed)) : 0f;
+        // 커질 때는 1초, 잦아들 때는 3초에 걸쳐(다시 서면 Begin이 rolling을 끄므로 서서히 사라진다).
+        rumble.volume = Mathf.MoveTowards(rumble.volume, want, Time.fixedDeltaTime * (want > rumble.volume ? 1f : 0.33f));
+        rumble.pitch = Mathf.Lerp(0.9f, 1.05f, Mathf.InverseLerp(0f, baseSpeed * 1.5f, speed));
     }
 
     private void BuildDust()
@@ -300,6 +348,7 @@ public class TractionRockslide : MonoBehaviour
             SmallestGap = Mathf.Min(SmallestGap, Gap);
             if (Gap <= 0f) Caught = true;
         }
+        UpdateRumble(); // 추가 생성(20일차)
         if (!rolling) return;
         foreach (Rock rock in rocks) Roll(rock);
     }

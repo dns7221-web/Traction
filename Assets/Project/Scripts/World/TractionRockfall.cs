@@ -125,6 +125,7 @@ public class TractionRockfall : MonoBehaviour
             rock.interpolation = RigidbodyInterpolation.Interpolate;
             rock.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             rock.maxDepenetrationVelocity = 4f;
+            go.AddComponent<TractionImpactSound>().Set(TractionImpactAudio.Kind.RockHeavy, 0.95f); // 추가 생성(20일차): 땅에 떨어질 때 충돌음
 
             GameObject mark = new GameObject("RockfallMark");
             mark.transform.SetParent(transform, false);
@@ -168,6 +169,10 @@ public class TractionRockfall : MonoBehaviour
         piece.interpolation = RigidbodyInterpolation.Interpolate;
         piece.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         piece.maxDepenetrationVelocity = 4f;
+        // 추가 생성(20일차): 충돌음. 길을 가로지르는 큰 바위(1.1 m)는 무겁고 낮게, 자갈은 크기가 작을수록 높게.
+        bool large = size > 0.5f;
+        go.AddComponent<TractionImpactSound>().Set(large ? TractionImpactAudio.Kind.RockHeavy : TractionImpactAudio.Kind.RockLight,
+                                                   large ? 0.8f : Mathf.Lerp(1.3f, 1.05f, Mathf.InverseLerp(0.1f, 0.28f, size)));
         Debris debris = new Debris { Body = piece };
         Stow(debris);
         return debris;
