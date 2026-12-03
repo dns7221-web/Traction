@@ -376,6 +376,11 @@ public class TractionObstacleTest : MonoBehaviour
         debris.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         // 겹쳐 놓인 물체를 떼어 낼 때 폭발하듯 튀지 않게 한다.
         debris.maxDepenetrationVelocity = 4f;
+        // 추가 생성(20일차): 충돌음 — 드럼통은 금속, 상자·통나무는 나무. 바이크에 받히거나 서로·땅에 부딪힐 때 그 세기(충격량÷질량)만큼 난다.
+        //   쌓아 둘 때의 작은 겹침은 속도 변화가 1.5 m/s에 못 미쳐 소리가 나지 않는다. 소리는 직접 타는 다운힐(Prepare)에서만.
+        TractionImpactAudio.Kind kind = name == "Barrel" ? TractionImpactAudio.Kind.Barrel
+                                      : name == "Log" ? TractionImpactAudio.Kind.Log : TractionImpactAudio.Kind.Crate;
+        go.AddComponent<TractionImpactSound>().Set(kind, Random.Range(0.95f, 1.05f));
         return debris;
     }
 

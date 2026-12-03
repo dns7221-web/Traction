@@ -13,13 +13,14 @@ using UnityEngine.Pool;
 //   - Prepare()를 부른 판(직접 타기)에서만 소리가 난다. 자동 시험은 조용히 돈다.
 public class TractionImpactAudio : MonoBehaviour
 {
-    public enum Kind { RockHeavy, RockLight }
+    // 수정(20일차): 물체 돌파 물체(드럼통·나무 상자·통나무) 추가.
+    public enum Kind { RockHeavy, RockLight, Barrel, Crate, Log }
 
     private const int MaxVoices = 12;
-    private static readonly string[] Folders = { "Sfx/RockHeavy", "Sfx/RockLight" };
+    private static readonly string[] Folders = { "Sfx/RockHeavy", "Sfx/RockLight", "Sfx/Barrel", "Sfx/Crate", "Sfx/Log" };
     // 종류별 소리가 들리는 거리: 이 안에서는 최대 크기, 밖으로 멀어질수록 거리에 반비례해 작아진다(Logarithmic).
     // 수정(20일차): 잘 안 들렸다(사용자) — 6·3 m → 15·8 m.
-    private static readonly float[] MinDistances = { 15f, 8f };
+    private static readonly float[] MinDistances = { 15f, 8f, 12f, 10f, 12f };
     // 추가 생성(20일차): 듣는 쪽에서 이보다 작게 들릴 소리는 틀지 않는다(멀리 산사태 뒤쪽에서 튀는 바위가 음 자리만 차지했다).
     private const float MinHeard = 0.03f;
 
@@ -30,7 +31,7 @@ public class TractionImpactAudio : MonoBehaviour
     public static int ActiveVoices => instance != null ? instance.playing.Count : 0;
 
     private readonly List<AudioClip[]> clips = new List<AudioClip[]>();
-    private readonly int[] lastClip = { -1, -1 };
+    private readonly int[] lastClip = { -1, -1, -1, -1, -1 };
     private readonly List<AudioSource> playing = new List<AudioSource>();
     // 추가 생성(20일차): playing과 같은 순서로, 틀 때 어림한 "듣는 쪽에서의 크기". 음이 꽉 차면 가장 작은 것을 끊고 새 소리를 튼다.
     private readonly List<float> heardLevels = new List<float>();
