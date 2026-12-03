@@ -12,7 +12,8 @@ using UnityEngine.InputSystem;
 //   - 화면은 유니티 기본 OnGUI(IMGUI)다. 지금 HUD(Bike physics 창·장면 이름)와 같은 방식이라 에셋 없이 코드만으로 되고 빌드에서도 돈다.
 //     보기 좋게 꾸밀 때 UI Toolkit으로 바꾼다.
 //   - 값은 PlayerPrefs에 저장해 다음 실행에도 남는다.
-//   - 게임은 멈추지 않는다. 엔진 소리를 들으면서 크기를 맞출 수 있게.
+//   - 수정(20일차): 창이 열린 동안 게임을 멈춘다(사용자 결정, Time.timeScale 0). 소리(AudioSource)는 timeScale과 상관없이 계속 나므로
+//     멈춘 순간의 엔진 소리를 들으며 맞출 수 있다.
 public class TractionSoundSettings : MonoBehaviour
 {
     // 믹서 그룹 이름과 같아야 한다(노출 파라미터 이름 = 그룹 이름 + "Volume").
@@ -34,6 +35,8 @@ public class TractionSoundSettings : MonoBehaviour
 
     private readonly float[] volumes = new float[Labels.Length];
     private bool open;
+    // 추가 생성: 창을 열기 직전의 배속(낙석·점프 느린 화면 중에 열 수도 있다). 닫을 때 되돌린다.
+    private float resumeScale = 1f;
     private GUIStyle titleStyle, labelStyle, valueStyle, buttonStyle;
 
     // 다른 스크립트(CursorLocker)가 Esc·클릭을 이 창에 맡길지 정할 때 쓴다.
@@ -92,6 +95,7 @@ public class TractionSoundSettings : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (open) Time.timeScale = resumeScale;
         if (instance == this) instance = null;
     }
 
@@ -101,9 +105,19 @@ public class TractionSoundSettings : MonoBehaviour
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) SetOpen(!open);
     }
 
+    // 추가 생성: 낙석·점프·크래시 연출이 Update에서 배속을 되돌리므로, 창이 열린 동안은 그 뒤(LateUpdate)에서 다시 0으로 누른다.
+    private void LateUpdate()
+    {
+        if (open) Time.timeScale = 0f;
+    }
+
     // 창을 열면 커서를 풀어 슬라이더를 끌 수 있게 하고, 닫으면 다시 잠가 마우스로 카메라를 돌리게 한다.
     private void SetOpen(bool value)
     {
+        if (value == open) return;
+        // 수정(20일차): 열면 멈추고 닫으면 열기 전 배속으로 되돌린다.
+        if (value) resumeScale = Time.timeScale;
+        Time.timeScale = value ? 0f : resumeScale;
         open = value;
         CursorLocker.SetLocked(!open);
         if (!open) PlayerPrefs.Save();
@@ -145,7 +159,7 @@ public class TractionSoundSettings : MonoBehaviour
         GUI.Box(box, GUIContent.none); // 두 번 그려 배경을 더 진하게(기본 스킨 상자는 반투명이라 뒤 화면이 비친다).
 
         GUI.Label(new Rect(box.x, box.y + 20f, box.width, 40f), "소리 설정", titleStyle);
-        GUI.Label(new Rect(box.x, box.y + 62f, box.width, 30f), "Esc — 닫기 (게임은 계속 진행)", valueStyle);
+        GUI.Label(new Rect(box.x, box.y + 62f, box.width, 30f), "Esc — 닫기 (게임 일시 정지)", valueStyle);
 
         float y = box.y + 110f;
         for (int i = 0; i < Labels.Length; i++)
