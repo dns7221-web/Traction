@@ -27,6 +27,12 @@ public class TractionDownhillRun : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float steerAssist = 0.8f;
     [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
     [SerializeField] private float keyOffset = 2f;
+    // 추가 생성(20일차): 직접 탈 때 조향 보조가 휙휙 꺾던 것(사용자 확인). 키를 누르면 따라갈 선이 keyOffset만큼 순간이동하던 것을
+    // keyLineSeconds에 걸쳐 옮기고, 길 가운데에서 벗어났을 때 되돌리는 힘을 5 → assistPull m/s²(린 약 17°)로 낮춘다.
+    // 흙길에서 미끄러져 밖으로 밀린 뒤 점프 진입로에서 린 31°로 확 잡아당겼다가 반대로 넘어가며 이륙하던 기록이 있다.
+    [SerializeField] private float keyLineSeconds = 0.4f;
+    [SerializeField] private float assistPull = 3f;
+    private float keyLine;
     [SerializeField] private Key placeKey = Key.F7;
     // WheelCollider의 감쇠는 밟은 물체와의 상대 속도에 걸리고 당기는 쪽으로도 작용한다. 판자가 아래로 꺼질 때 바퀴가 차체를 끌어내려(하중 −8,700~
     // −14,000 N) 뒷바퀴가 뜨고, 앞바퀴로만 달리는 동안 기수가 돌아가 떨어졌다. 줄인 쪽은 16번 모두 건넜고 그대로는 16번 중 11번이었다.
@@ -359,6 +365,7 @@ public class TractionDownhillRun : MonoBehaviour
     private void PlaceAt(int index, float speed)
     {
         current = index;
+        keyLine = 0f;
         if (mode == Mode.Manual) EndFinale();
         Section section = sections[index];
         section.Reset();
@@ -416,7 +423,8 @@ public class TractionDownhillRun : MonoBehaviour
         bool own = nearest >= gapFrom && nearest <= gapTo || nearest >= bridgeFrom && nearest <= bridgeTo;
         if (!own)
         {
-            bike.AssistSteer = FollowSteer(bike.SteerInput * keyOffset);
+            keyLine = Mathf.MoveTowards(keyLine, bike.SteerInput * keyOffset, keyOffset / keyLineSeconds * Time.fixedDeltaTime);
+            bike.AssistSteer = FollowSteer(keyLine, assistPull);
             bike.AssistWeight = autoFollowing ? 0f : steerAssist;
         }
 
@@ -564,15 +572,15 @@ public class TractionDownhillRun : MonoBehaviour
         rate = Vector3.Dot(body.linearVelocity, right);
     }
 
-    // 길 가운데에서 offset만큼 떨어진 선을 따라가는 조향(−1~1).
-    private float FollowSteer(float offset)
+    // 길 가운데에서 offset만큼 떨어진 선을 따라가는 조향(−1~1). pull = 벗어났을 때 되돌리는 가속도 상한(m/s², 시험 조종은 5 그대로).
+    private float FollowSteer(float offset, float pull = 5f)
     {
         PathFrame(out float side, out float rate);
         float speed = Mathf.Max(2f, bike.ForwardSpeed);
         // 수정(20일차): S자에서는 길이 휘는 만큼(v²κ)을 미리 더한다. 되먹임만으로는 반경 41 m에서 크게 뒤처진다.
         // 벽 구간은 그 장면이 따로 돕고, 장면이 이어지는 자리의 꺾임이 튀지 않게 반경 35 m까지만 본다.
         float bend = nearest >= gapFrom && nearest <= gapTo ? 0f : Mathf.Clamp(Curvature(nearest + 2), -1f / 35f, 1f / 35f);
-        float wanted = Mathf.Clamp(-1.2f * (side - offset) - 2f * rate, -5f, 5f) + speed * speed * bend;
+        float wanted = Mathf.Clamp(-1.2f * (side - offset) - 2f * rate, -pull, pull) + speed * speed * bend;
         float steer = Mathf.Atan(wanted * bike.Wheelbase / (speed * speed)) * Mathf.Rad2Deg;
         return Mathf.Clamp(steer / Mathf.Max(0.2f, bike.SteerLimitFor(steer)), -1f, 1f);
     }
