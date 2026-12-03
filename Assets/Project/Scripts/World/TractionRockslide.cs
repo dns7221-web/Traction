@@ -20,8 +20,13 @@ public class TractionRockslide : MonoBehaviour
     [Tooltip("바이크가 움직이기 시작하고 이만큼(초) 뒤에 무너지기 시작한다.")]
     [SerializeField] private float delay = 1f;
     [SerializeField] private float baseSpeed = 24f;
-    [Tooltip("이보다 멀어지면 바이크와 같은 속도로 따라붙는다. 빨리 달려도 긴장이 끊기지 않게.")]
+    [Tooltip("이보다 멀어지면 바이크보다 빨리 따라붙는다(고무줄). 잘 달려도 뒤에 늘 보이게.")]
     [SerializeField] private float farGap = 19f;
+    // 추가 생성(20일차): 고무줄 추격. 예전에는 farGap보다 멀면 바이크와 같은 속도라 한 번 벌어진 거리가 줄지 않았고, 다리·급한 S자의 0.75배까지
+    // 겹쳐 잘 타면 80 m까지 벌어져 영상에 바위가 안 보였다(사용자 확인). 벌어진 만큼(초당 catchUpGain배) 더 빨리, 최대 catchUpMax m/s.
+    [Tooltip("farGap보다 1 m 멀 때마다 바이크보다 이만큼(m/s) 더 빨리 온다.")]
+    [SerializeField] private float catchUpGain = 0.5f;
+    [SerializeField] private float catchUpMax = 10f;
     [Tooltip("이보다 가까우면 바이크보다 조금 느려진다. 한 번 삐끗해도 달리면 벗어날 수 있게.")]
     [SerializeField] private float nearGap = 7f;
     [Tooltip("가까워도 이보다 느려지지는 않는다. 멈추면 잡힌다.")]
@@ -276,9 +281,11 @@ public class TractionRockslide : MonoBehaviour
         if (rolling && !stopped && !Caught)
         {
             want = baseSpeed;
-            if (Gap > farGap) want = Mathf.Max(want, going);
+            if (Gap > farGap) want = Mathf.Max(want, going + Mathf.Min(catchUpMax, catchUpGain * (Gap - farGap)));
             else if (Gap < nearGap) want = Mathf.Min(want, Mathf.Max(minSpeed, going * 0.95f));
-            if (BikeNode >= slowFrom && BikeNode <= slowTo || BikeNode >= cornerFrom && BikeNode <= cornerTo) want *= bridgeScale;
+            // 다리·급한 S자에서 덜 빨리 오는 건 가까울 때만 — 멀 때도 늦추면 거기서 벌어진 거리가 그대로 남았다.
+            bool slowZone = BikeNode >= slowFrom && BikeNode <= slowTo || BikeNode >= cornerFrom && BikeNode <= cornerTo;
+            if (slowZone && Gap <= farGap) want *= bridgeScale;
             if (grace > 0f)
             {
                 grace = going >= baseSpeed * 0.9f ? 0f : grace - Time.fixedDeltaTime;
