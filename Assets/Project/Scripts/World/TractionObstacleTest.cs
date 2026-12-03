@@ -262,7 +262,7 @@ public class TractionObstacleTest : MonoBehaviour
             for (int i = 0; i < count; i++)
             {
                 Vector3 p = center + forward * ((i - (count - 1) * 0.5f) * (radius * 2f + 0.005f)) + Vector3.up * (radius + row * radius * 1.74f);
-                pile.Bodies.Add(MakeCylinder("Log", p, rotation, radius, length, logMass, logMaterial));
+                pile.Bodies.Add(MakeCylinder("Log", p, rotation, radius, length, logMass, logMaterial, false));
             }
         }
     }
@@ -307,17 +307,61 @@ public class TractionObstacleTest : MonoBehaviour
         stand.GetComponent<MeshRenderer>().sharedMaterial = logMaterial;
     }
 
-    private Rigidbody MakeCylinder(string name, Vector3 position, Quaternion rotation, float radius, float height, float mass, Material material)
+    // 추가 생성(20일차): 드럼통 부딪힘용 10각기둥 — 한 번 만들어 모든 드럼통이 같이 쓴다.
+    private static Mesh barrelHull;
+
+    // 수정(20일차): standing — 세우는 드럼통만 볼록 메시, 눕히는 통나무는 기본 캡슐 그대로.
+    private Rigidbody MakeCylinder(string name, Vector3 position, Quaternion rotation, float radius, float height, float mass, Material material, bool standing = true)
     {
         GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         // 기본 원기둥의 콜라이더는 캡슐이라 세워 놓으면 둥근 바닥으로 쓰러진다. 볼록 메시로 바꾼다.
-        Destroy(go.GetComponent<Collider>());
-        MeshCollider collider = go.AddComponent<MeshCollider>();
-        collider.sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
-        collider.convex = true;
+        // 수정(20일차): 렉 기록(12-03 F9)에서 다운힐 첫 구간 물체 42개가 한꺼번에 흩어지는 2.5초 동안 물리 한 스텝이 7~16 ms(평소 0.3 ms)였다.
+        //   볼록 메시끼리 맞닿는 계산은 꼭짓점이 많을수록 비싸다. 보이는 원기둥(20각, 볼록 껍데기 40꼭짓점)은 그대로 두고 부딪힘 모양만
+        //   10각기둥(20꼭짓점)으로 줄인다. 통나무는 누워 있어 둥근 끝(반지름 0.16 m)이 티가 안 나므로 캡슐을 그대로 쓴다 — 캡슐은
+        //   수식으로 바로 접촉을 구해 볼록 메시보다 훨씬 싸다.
+        if (standing)
+        {
+            Destroy(go.GetComponent<Collider>());
+            MeshCollider collider = go.AddComponent<MeshCollider>();
+            collider.sharedMesh = BarrelHull();
+            collider.convex = true;
+        }
         go.transform.SetPositionAndRotation(position, rotation);
         go.transform.localScale = new Vector3(radius * 2f, height * 0.5f, radius * 2f);
         return MakeBody(go, name, mass, material);
+    }
+
+    // 추가 생성(20일차): 기본 원기둥과 같은 크기(반지름 0.5, 높이 −1~1)의 10각기둥. 꼭짓점이 원 위에 있어 보이는 원기둥보다 밖으로 나가지 않는다
+    // (나란히 0.02 m 띄워 세운 드럼통이 처음부터 겹치지 않는다). 유니티 기본 Cylinder에 맞춘 이유: 같은 localScale을 그대로 쓰려고.
+    private static Mesh BarrelHull()
+    {
+        if (barrelHull != null) return barrelHull;
+        const int sides = 10;
+        Vector3[] vertices = new Vector3[sides * 2];
+        for (int i = 0; i < sides; i++)
+        {
+            float angle = i * Mathf.PI * 2f / sides;
+            Vector3 ring = new Vector3(Mathf.Cos(angle) * 0.5f, 0f, Mathf.Sin(angle) * 0.5f);
+            vertices[i] = ring + Vector3.down;
+            vertices[i + sides] = ring + Vector3.up;
+        }
+        // 볼록 메시는 꼭짓점으로 껍데기를 다시 만들지만 삼각형이 없는 메시는 받지 않으므로 옆면과 위아래 면을 넣는다.
+        var triangles = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < sides; i++)
+        {
+            int j = (i + 1) % sides;
+            triangles.AddRange(new[] { i, i + sides, j + sides, i, j + sides, j });
+            if (i >= 1 && i < sides - 1)
+            {
+                triangles.AddRange(new[] { 0, i + 1, i });
+                triangles.AddRange(new[] { sides, sides + i, sides + i + 1 });
+            }
+        }
+        barrelHull = new Mesh { name = "BarrelHull10" };
+        barrelHull.SetVertices(vertices);
+        barrelHull.SetTriangles(triangles, 0);
+        barrelHull.RecalculateBounds();
+        return barrelHull;
     }
 
     private Rigidbody MakeBody(GameObject go, string name, float mass, Material material)
