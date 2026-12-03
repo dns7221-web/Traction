@@ -132,7 +132,8 @@ public class TractionDownhillRun : MonoBehaviour
         AddSection("물체 돌파", at + forward * 4f, forward, at.y, obstacles.ResetPieces);
         // 시소가 점프대가 되어 20~30 m를 날아가므로 뒤에 착지할 평지를 넉넉히 둔다(180 m일 때 꺾이는 곳에 떨어져 8번 중 7번 실패).
         rockSpots.Add(path.Count + 104); // 시소에서 내려앉은 뒤(208 m)
-        Road(at, forward, 235f, 0f, 18f);
+        // 수정(20일차): 폭 18 → 24 m. 시소에서 옆으로 6 m/s 튕긴 뒤 길 가운데에서 9 m를 넘어 떨어졌다 — 보조 없이 손으로 되잡을 여유를 둔다.
+        Road(at, forward, 235f, 0f, 24f);
         at += forward * 235f;
         yield return null;
 

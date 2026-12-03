@@ -104,7 +104,9 @@ public class TractionObstacleTest : MonoBehaviour
         cratesAt = 66f;
         logsAt = 88f;
         seesawAt = 140f;
-        plankWidth = 5.5f; // 공중 길에서는 옆으로 밀리면 떨어지므로 넓힌다.
+        // 공중 길에서는 옆으로 밀리면 떨어지므로 넓힌다. 수정(20일차): 5.5 → 7 m — 물체에 부딪혀 기수가 5° 틀어진 채 판에 오르면 앞바퀴 하중이
+        // 4배로 튀는 순간 옆으로 6 m/s 튕겨 판 옆 가장자리(2.75 m)로 떨어진 기록이 있다.
+        plankWidth = 7f;
     }
 
     public void ResetPieces()
