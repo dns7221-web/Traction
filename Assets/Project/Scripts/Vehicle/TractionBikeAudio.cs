@@ -97,6 +97,9 @@ public class TractionBikeAudio : MonoBehaviour
         // 3D로 두지 않으면 카메라가 어디에 있든 같은 크기로 들려서 거리감이 사라진다.
         if (engineSource != null) engineSource.spatialBlend = 1f;
         if (windSource != null) windSource.spatialBlend = 1f;
+        // 추가 생성(20일차): 소리 설정 창의 '오토바이' 슬라이더를 따르게 믹서 그룹으로 보낸다.
+        TractionSoundSettings.Route(engineSource, TractionSoundSettings.Channel.Bike);
+        TractionSoundSettings.Route(windSource, TractionSoundSettings.Channel.Bike);
     }
 
     private void Start()
