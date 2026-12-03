@@ -65,6 +65,9 @@ public class TractionDownhillRun : MonoBehaviour
     private GUIStyle style;
 
     private readonly List<Section> sections = new List<Section>();
+
+    // 추가 생성(20일차): 소리 녹음기(TractionAudioRecorder)가 몇 초에 어느 장면이었는지 적을 때 읽는다.
+    public string SectionName => current >= 0 && current < sections.Count ? sections[current].Name : "";
     private readonly List<Vector3> path = new List<Vector3>();
     private Vector3 finishPoint, finishForward, lip;
     private Camera finale;

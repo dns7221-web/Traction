@@ -25,6 +25,10 @@ public class TractionImpactAudio : MonoBehaviour
 
     private static TractionImpactAudio instance;
 
+    // 추가 생성(20일차): 소리 녹음기(TractionAudioRecorder)가 읽는 값 — 지금까지 낸 충돌음 수, 지금 울리는 음 수.
+    public static int Played { get; private set; }
+    public static int ActiveVoices => instance != null ? instance.playing.Count : 0;
+
     private readonly List<AudioClip[]> clips = new List<AudioClip[]>();
     private readonly int[] lastClip = { -1, -1 };
     private readonly List<AudioSource> playing = new List<AudioSource>();
@@ -115,6 +119,7 @@ public class TractionImpactAudio : MonoBehaviour
         source.Play();
         playing.Add(source);
         heardLevels.Add(heard);
+        Played++;
     }
 
     // 추가 생성(20일차): 듣는 쪽(카메라의 AudioListener)에서 얼마나 크게 들릴지 어림한다 — 유니티 Logarithmic 감쇠와 같은 식
