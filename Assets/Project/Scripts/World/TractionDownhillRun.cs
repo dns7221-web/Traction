@@ -240,6 +240,7 @@ public class TractionDownhillRun : MonoBehaviour
         PlaceAt(0, 0f);
         ready = true;
         startedAt = Time.time;
+        if (mode == Mode.Manual) StartMusic(); // 추가 생성(20일차): 직접 탈 때만. 자동 시험은 조용히 돈다.
         Debug.Log($"[Downhill] 길 {path.Count * 2f:0} m, 장면 {sections.Count}개, 낙차 {top.y - jump.EndPoint.y:0} m. {placeKey} = 지금 장면 다시");
         if (mode == Mode.Auto) StartCoroutine(AutoRuns());
     }
@@ -748,6 +749,42 @@ public class TractionDownhillRun : MonoBehaviour
         recent.Clear();
         System.Threading.Tasks.Task.Run(() => File.WriteAllText(file, text, new System.Text.UTF8Encoding(true)));
 #endif
+    }
+
+    // 추가 생성(20일차): 배경음악 — ComfyUI의 ACE-Step 1.5로 만든 140 BPM 추격 음악(후보 A2, 48초)을 두 파일로 나눠 쓴다.
+    //   도입(0~8마디, 13.7초)은 한 번만, 본편(8~24마디, 27.4초)은 끝없이 돈다. 원곡은 24마디에서 끝나고 무음이 4초 붙어 통째로는 못 돌린다.
+    //   두 소리원을 AudioSource.PlayScheduled로 오디오 시계(dspTime)에 맞춰 잇는다 — Update에서 "끝났으면 다음 것"을 틀면
+    //   프레임만큼 늦어 이음매에 틈이 생긴다. 반복 파일 끝 30 ms는 만들 때 본편 시작 직전 소리로 넘겨 둬서 돌아갈 때 튀지 않는다.
+    //   다시 서기(PlaceAt)는 음악을 건드리지 않는다 — 떨어질 때마다 처음부터 나오면 거슬린다.
+    private void StartMusic()
+    {
+        AudioClip intro = Resources.Load<AudioClip>("Music/DownhillChase_Intro");
+        AudioClip loop = Resources.Load<AudioClip>("Music/DownhillChase_Loop");
+        if (intro == null || loop == null)
+        {
+            Debug.LogWarning("[Downhill] Resources/Music/DownhillChase_*.wav를 찾지 못해 배경음악 없이 탄다.");
+            return;
+        }
+        AudioSource first = MusicSource(intro, false);
+        AudioSource rest = MusicSource(loop, true);
+        // 지금 바로 걸면 첫 버퍼에 못 맞춰 앞이 잘릴 수 있어 0.1초 뒤로 잡는다.
+        double at = AudioSettings.dspTime + 0.1;
+        first.PlayScheduled(at);
+        rest.PlayScheduled(at + (double)intro.samples / intro.frequency);
+    }
+
+    // 추가 생성(20일차): 음악용 소리원 — 2D(카메라 위치와 상관없이 같은 크기), 우선순위 최고(소리원이 많아져도 음악이 먼저 꺼지지 않게),
+    // 소리 설정 창의 배경음악 슬라이더를 따르도록 믹서 Music 그룹으로 보낸다.
+    private AudioSource MusicSource(AudioClip clip, bool loop)
+    {
+        AudioSource source = gameObject.AddComponent<AudioSource>();
+        source.clip = clip;
+        source.loop = loop;
+        source.playOnAwake = false;
+        source.spatialBlend = 0f;
+        source.priority = 0;
+        TractionSoundSettings.Route(source, TractionSoundSettings.Channel.Music);
+        return source;
     }
 
     private static void Report(string line)
