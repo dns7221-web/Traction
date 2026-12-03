@@ -532,7 +532,9 @@ public class TractionObstacleTest : MonoBehaviour
 
     private void Report(string line)
     {
-        Debug.Log("[Obstacle] " + line);
+        // 수정(20일차): 호출 기록(스택) 없이 남긴다 — 다운힐에 끼워 탈 때 물체 더미를 지나며 남기는 이 줄이 화면을 끊었다
+        // (12-03 렉 미터: 그 판 첫 로그에서 스크립트 FixedUpdate 43~49 ms, 그 뒤로도 한 줄에 4~6 ms. 다운힐 Report와 같은 방식).
+        Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[Obstacle] " + line);
         message = line;
         messageUntil = Time.time + 3f;
 #if UNITY_EDITOR
