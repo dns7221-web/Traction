@@ -783,6 +783,8 @@ public class TractionDownhillRun : MonoBehaviour
         source.playOnAwake = false;
         source.spatialBlend = 0f;
         source.priority = 0;
+        // 수정(20일차): 원곡이 크게 마스터링돼 있어(평균 −14 dBFS, 효과음보다 9~11 dB 큼) 슬라이더 20%에서도 컸다(사용자). 기본을 0.4배(−8 dB)로.
+        source.volume = 0.4f;
         TractionSoundSettings.Route(source, TractionSoundSettings.Channel.Music);
         return source;
     }

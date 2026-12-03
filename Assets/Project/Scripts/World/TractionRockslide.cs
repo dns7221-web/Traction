@@ -241,9 +241,11 @@ public class TractionRockslide : MonoBehaviour
         rumble.clip = clip;
         rumble.loop = true;
         rumble.volume = 0f;
-        rumble.spatialBlend = 1f;
+        // 수정(20일차): 잘 안 들렸다(사용자). 30 m 안은 최대 크기(전에는 12 m)로, 20%는 거리와 상관없이 깔리게(2D 섞기) —
+        //   산사태는 보통 20~80 m 뒤라 12 m 기준이면 0.15~0.6배였다.
+        rumble.spatialBlend = 0.8f;
         rumble.rolloffMode = AudioRolloffMode.Logarithmic;
-        rumble.minDistance = 12f;
+        rumble.minDistance = 30f;
         rumble.maxDistance = 400f;
         rumble.dopplerLevel = 0f;
         rumble.spread = 120f; // 넓게 퍼져 들리게(한 점에서 나는 소리가 아니라 비탈 전체가 무너지는 소리)

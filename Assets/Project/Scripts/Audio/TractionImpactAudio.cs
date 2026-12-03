@@ -18,13 +18,19 @@ public class TractionImpactAudio : MonoBehaviour
     private const int MaxVoices = 12;
     private static readonly string[] Folders = { "Sfx/RockHeavy", "Sfx/RockLight" };
     // 종류별 소리가 들리는 거리: 이 안에서는 최대 크기, 밖으로 멀어질수록 거리에 반비례해 작아진다(Logarithmic).
-    private static readonly float[] MinDistances = { 6f, 3f };
+    // 수정(20일차): 잘 안 들렸다(사용자) — 6·3 m → 15·8 m.
+    private static readonly float[] MinDistances = { 15f, 8f };
+    // 추가 생성(20일차): 듣는 쪽에서 이보다 작게 들릴 소리는 틀지 않는다(멀리 산사태 뒤쪽에서 튀는 바위가 음 자리만 차지했다).
+    private const float MinHeard = 0.03f;
 
     private static TractionImpactAudio instance;
 
     private readonly List<AudioClip[]> clips = new List<AudioClip[]>();
     private readonly int[] lastClip = { -1, -1 };
     private readonly List<AudioSource> playing = new List<AudioSource>();
+    // 추가 생성(20일차): playing과 같은 순서로, 틀 때 어림한 "듣는 쪽에서의 크기". 음이 꽉 차면 가장 작은 것을 끊고 새 소리를 튼다.
+    private readonly List<float> heardLevels = new List<float>();
+    private AudioListener listener;
     private ObjectPool<AudioSource> pool;
 
     // 직접 타기 판을 준비할 때 한 번 부른다. 첫 충돌 순간에 파일을 불러오면 그 프레임이 튀므로 미리 불러 둔다.
@@ -62,27 +68,63 @@ public class TractionImpactAudio : MonoBehaviour
             if (playing[i].isPlaying) continue;
             pool.Release(playing[i]);
             playing.RemoveAt(i);
+            heardLevels.RemoveAt(i);
         }
     }
 
     private void Spawn(Kind kind, Vector3 point, float strength, float pitch)
     {
         AudioClip[] set = clips[(int)kind];
-        if (set.Length == 0 || playing.Count >= MaxVoices) return;
+        if (set.Length == 0) return;
+        float volume = Mathf.Lerp(0.2f, 1f, strength);
+        float minDistance = MinDistances[(int)kind];
+        float heard = volume * Audibility(point, minDistance);
+        if (heard < MinHeard) return;
+
+        // 수정(20일차): 전에는 음이 꽉 차면 새 소리를 버렸다 — 멀리서 튀는 바위가 12음을 다 차지하면 눈앞에 떨어진 낙석 소리가 안 났다.
+        //   이제는 가장 작게 들리는 음을 끊고(새 소리가 더 클 때만) 그 자리에 튼다.
+        AudioSource source;
+        if (playing.Count >= MaxVoices)
+        {
+            int quietest = 0;
+            for (int i = 1; i < heardLevels.Count; i++)
+            {
+                if (heardLevels[i] < heardLevels[quietest]) quietest = i;
+            }
+            if (heardLevels[quietest] >= heard) return;
+            source = playing[quietest];
+            source.Stop();
+            playing.RemoveAt(quietest);
+            heardLevels.RemoveAt(quietest);
+        }
+        else
+        {
+            source = pool.Get();
+        }
 
         // 방금 쓴 것은 피해서 고른다(같은 소리가 두 번 연달아 나면 기계적으로 들린다).
         int index = Random.Range(0, set.Length);
         if (set.Length > 1 && index == lastClip[(int)kind]) index = (index + 1) % set.Length;
         lastClip[(int)kind] = index;
 
-        AudioSource source = pool.Get();
         source.transform.position = point;
         source.clip = set[index];
-        source.volume = Mathf.Lerp(0.2f, 1f, strength);
+        source.volume = volume;
         source.pitch = pitch;
-        source.minDistance = MinDistances[(int)kind];
+        source.minDistance = minDistance;
         source.Play();
         playing.Add(source);
+        heardLevels.Add(heard);
+    }
+
+    // 추가 생성(20일차): 듣는 쪽(카메라의 AudioListener)에서 얼마나 크게 들릴지 어림한다 — 유니티 Logarithmic 감쇠와 같은 식
+    //   (minDistance 안은 1, 밖은 minDistance ÷ 거리). 듣는 쪽을 못 찾으면 1로 본다.
+    private float Audibility(Vector3 point, float minDistance)
+    {
+        if (listener == null) listener = FindAnyObjectByType<AudioListener>();
+        if (listener == null) return 1f;
+        float distance = Vector3.Distance(listener.transform.position, point);
+        return distance <= minDistance ? 1f : minDistance / distance;
     }
 
     private AudioSource CreateSource()
