@@ -93,6 +93,9 @@ public class TractionJumpTest : MonoBehaviour
         embedForward = direction;
         runUp = approach;
         height = depth;
+        // 수정(20일차): 다운힐에서는 점프대·착지면 폭 8 → 16 m(앞 흙길과 같은 폭). 조향 보조 없이 흙길 S자를 빠져나오면 옆으로 2~3 m/s 흐르는 채로
+        // 이륙해 약 2.5초 동안 7 m쯤 비껴 착지면(가운데에서 4 m)을 벗어났다(크래시 3건, 이륙 자세는 똑바름). 16 m 길에서 8 m 점프대로 좁아지는 것도 함께 없앤다.
+        width = 16f;
     }
 
     private float Last => gap + landingLength + runOut;
