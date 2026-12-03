@@ -333,7 +333,8 @@ public class TractionRockfall : MonoBehaviour
         float side = Vector3.Dot(body.position - track.PointAt(track.BikeDistance, out _), spot.Right);
         // 떨어질 때(약 2초 뒤)는 조향 보조가 바이크를 "누른 키 × 2 m" 선으로 거의 데려다 놓는다. 지금 자리를 겨누면 가운데로 돌아오는 중에
         // 다 빗나갔다(겨눈 곳 4.5 m, 지나간 곳 −0.3 m).
-        side = side * 0.25f + bike.SteerInput * keyOffset * 0.75f;
+        // 수정(20일차): 조향 보조 없이 직접 탈 때(keyOffset 0)는 키가 선을 옮기지 않으므로 지금 자리를 겨눈다 — 그대로 가면 맞고, 그림자를 보고 비키면 피한다.
+        side = keyOffset > 0f ? side * 0.25f + bike.SteerInput * keyOffset * 0.75f : side;
         spot.Side = Mathf.Clamp(side, -maxSide, maxSide);
         Vector3 over = center + spot.Right * spot.Side + Vector3.up * 6f;
         int mask = ~(1 << TractionDebrisImpact.DebrisLayer);

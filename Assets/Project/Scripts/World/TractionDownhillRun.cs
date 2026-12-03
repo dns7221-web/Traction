@@ -25,6 +25,9 @@ public class TractionDownhillRun : MonoBehaviour
     [SerializeField] private float dirtSway = 9f;
     [Tooltip("벽·다리 밖의 길에서 가운데로 돌아오는 조향을 섞는 비율. 벽과 다리는 그 장면이 따로 돕는다. 힘은 더하지 않는다.")]
     [SerializeField, Range(0f, 1f)] private float steerAssist = 0.8f;
+    // 추가 생성(20일차): 직접 탈 때 위의 조향 보조를 쓸지. 사용자 결정으로 끔 — 보조가 휙휙 꺾어 길을 벗어나게 했고, 흙길에서 미끄러질 때
+    // 카운터 조향까지 대신 해 버려 "접지력을 잃고 되찾는" 걸 플레이어가 하는 게 아니었다. 자동 시험(키보드 흉내 포함)은 그대로 보조를 쓴다.
+    [SerializeField] private bool manualAssist = false;
     [Tooltip("좌우 키를 누르고 있을 때 따라갈 자리를 옮기는 폭(m).")]
     [SerializeField] private float keyOffset = 2f;
     // 추가 생성(20일차): 직접 탈 때 조향 보조가 휙휙 꺾던 것(사용자 확인). 키를 누르면 따라갈 선이 keyOffset만큼 순간이동하던 것을
@@ -196,7 +199,8 @@ public class TractionDownhillRun : MonoBehaviour
         rockslide.Setup(path, bike, bridgeFrom, bridgeTo, mode == Mode.Manual);
         rockslide.SlowAt(sharpFrom, sharpTo);
         rockfall = Child<TractionRockfall>("Rockfall");
-        rockfall.Setup(rockslide, bike, rockSpots, keyOffset, mode == Mode.Manual);
+        // 보조 없이 탈 때는 키가 "옮겨 갈 선"이 아니므로 낙석은 지금 자리를 겨눈다(keyOffset 0).
+        rockfall.Setup(rockslide, bike, rockSpots, mode == Mode.Manual && !manualAssist ? 0f : keyOffset, mode == Mode.Manual);
         PlaceAt(0, 0f);
         ready = true;
         startedAt = Time.time;
@@ -426,7 +430,7 @@ public class TractionDownhillRun : MonoBehaviour
         {
             keyLine = Mathf.MoveTowards(keyLine, bike.SteerInput * keyOffset, keyOffset / keyLineSeconds * Time.fixedDeltaTime);
             bike.AssistSteer = FollowSteer(keyLine, assistPull);
-            bike.AssistWeight = autoFollowing ? 0f : steerAssist;
+            bike.AssistWeight = autoFollowing || mode == Mode.Manual && !manualAssist ? 0f : steerAssist;
         }
 
         if (current + 1 < sections.Count)
