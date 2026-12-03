@@ -202,7 +202,8 @@ public class TractionJumpTest : MonoBehaviour
         gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
         gameObject.AddComponent<MeshCollider>().sharedMesh = mesh;
         Material material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        material.SetColor("_BaseColor", new Color(0.47f, 0.42f, 0.36f));
+        // 수정(20일차): 바로 앞 흙길(황토색)과 구분되게 다운힐 길과 같은 짙은 아스팔트 회색으로.
+        material.SetColor("_BaseColor", new Color(0.20f, 0.20f, 0.22f));
         material.SetFloat("_Smoothness", 0.05f);
         gameObject.AddComponent<MeshRenderer>().sharedMaterial = material;
 

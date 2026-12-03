@@ -110,7 +110,8 @@ public class TractionDownhillRun : MonoBehaviour
         frontSpring = bike.FrontWheel.suspensionSpring;
         rearSpring = bike.RearWheel.suspensionSpring;
         material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        material.SetColor("_BaseColor", new Color(0.40f, 0.37f, 0.33f));
+        // 수정(20일차): 회갈색이면 흙길과 구분이 안 돼서 짙은 아스팔트 회색으로.
+        material.SetColor("_BaseColor", new Color(0.20f, 0.20f, 0.22f));
         material.SetFloat("_Smoothness", 0.05f);
 
         // 1) 물체 돌파와 시소
@@ -298,7 +299,7 @@ public class TractionDownhillRun : MonoBehaviour
         road.name = "DirtRoad";
         road.AddComponent<TractionSurfacePatch>();
         Material dirt = new Material(material);
-        dirt.SetColor("_BaseColor", new Color(0.47f, 0.34f, 0.22f));
+        dirt.SetColor("_BaseColor", new Color(0.66f, 0.46f, 0.24f)); // 밝은 황토색 — 아스팔트(짙은 회색)와 한눈에 구분되게.
         road.GetComponent<MeshRenderer>().sharedMaterial = dirt;
     }
 
