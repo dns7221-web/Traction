@@ -172,8 +172,9 @@ public class TractionDownhillRun : MonoBehaviour
         // 4) 협곡 점프
         TractionJumpTest jump = Child<TractionJumpTest>("Jump");
         Section jumpSection = AddSection("협곡 점프", at + forward * 2f, forward, 0f, jump.ResetPieces);
+        // 수정(20일차): 낙석은 하나만. 14 m 간격 두 개였을 때 첫 바위를 피하려고 키를 누르고 있으면 둘째가 바로 그 선을 겨눠
+        // 미끄러운 흙길 S자에서 피할 수 없었다(사용자 '무조건 맞음', 108 → 50 km/h로 두 번 맞은 기록).
         rockSpots.Add(path.Count + 7);
-        rockSpots.Add(path.Count + 14);
         // 흙길 S자(반경 약 64 m): 실제 μ 0.86에서 약 84 km/h를 넘으면 꼬리가 미끄러지고, 뒤의 아스팔트 진입로(55 m)에서 다시 붙잡는다.
         // 완만한 S자(반경 115 m)로는 한계에 닿지 않았다(미끄럼 0.04~0.08, 린 약 20°).
         at = Connector(at, forward, dirtSway);
@@ -386,7 +387,7 @@ public class TractionDownhillRun : MonoBehaviour
             float sqr = (path[i] - position).sqrMagnitude;
             if (sqr < best) { best = sqr; nearest = i; }
         }
-        rockslide.Begin(nearest);
+        rockslide.Begin(nearest, retries > 0);
         rockfall.Begin();
     }
 

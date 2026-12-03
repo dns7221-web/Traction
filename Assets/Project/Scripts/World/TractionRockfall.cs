@@ -39,6 +39,8 @@ public class TractionRockfall : MonoBehaviour
     [SerializeField] private float nearMissSide = 2.6f;
     [SerializeField, Range(0.1f, 1f)] private float slowScale = 0.4f;
     [SerializeField] private float slowSeconds = 0.35f;
+    [Tooltip("다시 선 자리에서 이 거리(m) 안의 자리는 이번에는 건너뛴다.")]
+    [SerializeField] private float restartClear = 40f;
 
     private sealed class Spot
     {
@@ -48,7 +50,7 @@ public class TractionRockfall : MonoBehaviour
         public RockTouch Touch;
         public Transform Mark;
         public SpriteRenderer MarkView;
-        public bool Struck, Omen, Crossed, Missed, Leads;
+        public bool Struck, Omen, Crossed, Missed, Leads, Skipped;
         public float Slope; // 비탈 쪽(+1 오른쪽, −1 왼쪽)
         public int State; // 0 대기, 1 떨어지는 중, 2 떨어짐
     }
@@ -210,6 +212,10 @@ public class TractionRockfall : MonoBehaviour
             spot.Omen = spot.Crossed = spot.Missed = false;
             spot.MarkView.enabled = false;
             Park(spot);
+            // 수정(20일차): 멈춘 채 다시 서면 속도가 8 m/s로 잡혀 바로 앞(약 12 m) 바위가 곧장 떨어졌다. 맞아서 더 느려지면 산사태가 3 m까지 붙었다(사용자 확인).
+            // 다시 선 자리 바로 앞의 자리는 이번에는 떨어뜨리지 않는다.
+            float ahead = spot.At - track.BikeDistance;
+            spot.Skipped = ahead > -5f && ahead < restartClear;
         }
     }
 
@@ -247,6 +253,7 @@ public class TractionRockfall : MonoBehaviour
         {
             if (spot.State == 0)
             {
+                if (spot.Skipped) continue;
                 float ahead = spot.At - track.BikeDistance;
                 if (!spot.Omen && ahead > 5f && ahead < pace * (fall + leadSeconds + omenSeconds)) Omen(spot);
                 if (spot.Leads && !spot.Crossed && ahead > 25f && ahead < pace * (fall + leadSeconds)) Cross(spot, pace);

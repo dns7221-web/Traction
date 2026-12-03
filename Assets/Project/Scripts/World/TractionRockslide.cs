@@ -28,6 +28,8 @@ public class TractionRockslide : MonoBehaviour
     [SerializeField] private float minSpeed = 16f;
     [Tooltip("출렁다리·무너지는 길에서는 이만큼만 빨리 온다(다리 붕괴가 따로 쫓아온다).")]
     [SerializeField, Range(0f, 1f)] private float bridgeScale = 0.75f;
+    [Tooltip("다시 선 뒤 이만큼(초) 동안, 또는 바이크가 기본 속도의 90%에 닿을 때까지는 바이크보다 빨리 오지 않는다.")]
+    [SerializeField] private float restartGrace = 5f;
 
     [Tooltip("마지막에 협곡으로 쏟아지는 속도.")]
     [SerializeField] private float pourSpeed = 15f;
@@ -60,6 +62,7 @@ public class TractionRockslide : MonoBehaviour
     private GUIStyle style;
     private int slowFrom, slowTo, cornerFrom = -1, cornerTo = -1;
     private bool active, rolling, stopped, showView, pouring;
+    private float grace;
     private float lipAt;
     private float front, speed, waited;
 
@@ -108,9 +111,11 @@ public class TractionRockslide : MonoBehaviour
         BuildMirror();
     }
 
-    // 지금 선 자리 뒤에서 다시 시작한다.
-    public void Begin(int node)
+    // 지금 선 자리 뒤에서 다시 시작한다. restart = 떨어져서 다시 선 것(처음 출발은 false).
+    public void Begin(int node, bool restart = false)
     {
+        // 수정(20일차): 다시 선 뒤 멈춘 데서 속도를 올리는 동안(특히 흙길에서는 가속이 느림) 산사태가 3 m까지 붙었다(사용자 확인).
+        grace = restart ? restartGrace : 0f;
         BikeNode = node;
         front = Mathf.Max(0f, distance[node] - startGap);
         BikeDistance = distance[node];
@@ -274,6 +279,11 @@ public class TractionRockslide : MonoBehaviour
             if (Gap > farGap) want = Mathf.Max(want, going);
             else if (Gap < nearGap) want = Mathf.Min(want, Mathf.Max(minSpeed, going * 0.95f));
             if (BikeNode >= slowFrom && BikeNode <= slowTo || BikeNode >= cornerFrom && BikeNode <= cornerTo) want *= bridgeScale;
+            if (grace > 0f)
+            {
+                grace = going >= baseSpeed * 0.9f ? 0f : grace - Time.fixedDeltaTime;
+                want = Mathf.Min(want, Mathf.Max(0f, going));
+            }
         }
         speed = pouring ? pourSpeed : Mathf.MoveTowards(speed, want, 14f * Time.fixedDeltaTime);
         if (!pouring) front += speed * Time.fixedDeltaTime;
