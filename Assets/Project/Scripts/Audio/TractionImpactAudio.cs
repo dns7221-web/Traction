@@ -32,6 +32,9 @@ public class TractionImpactAudio : MonoBehaviour
     // 추가 생성(20일차): 소리 녹음기(TractionAudioRecorder)가 읽는 값 — 지금까지 낸 충돌음 수, 지금 울리는 음 수.
     public static int Played { get; private set; }
     public static int ActiveVoices => instance != null ? instance.playing.Count : 0;
+    // 추가 생성(21일차): 종류별로 낸 수 — 녹음기가 착지 쿵이 몇 번 났는지 따로 본다.
+    private static readonly int[] playedByKind = new int[Folders.Length];
+    public static int PlayedOf(Kind kind) => playedByKind[(int)kind];
 
     private readonly List<AudioClip[]> clips = new List<AudioClip[]>();
     // 수정(21일차): 종류가 늘 때마다 손으로 맞추지 않게 Folders 길이로 만든다(모두 -1 = 아직 안 씀).
@@ -53,6 +56,8 @@ public class TractionImpactAudio : MonoBehaviour
         foreach (TractionBikeController bike in FindObjectsByType<TractionBikeController>(FindObjectsSortMode.None))
         {
             if (bike.GetComponent<TractionBikeContactAudio>() == null) bike.gameObject.AddComponent<TractionBikeContactAudio>();
+            // 추가 생성(21일차): 달리는 동안 계속 나는 소리(바람·타이어 끼익·흙길 쓸림)도 같이.
+            if (bike.GetComponent<TractionBikeRideAudio>() == null) bike.gameObject.AddComponent<TractionBikeRideAudio>();
         }
     }
 
@@ -141,6 +146,7 @@ public class TractionImpactAudio : MonoBehaviour
         playing.Add(source);
         heardLevels.Add(heard);
         Played++;
+        playedByKind[(int)kind]++;  // 추가 생성(21일차)
     }
 
     // 추가 생성(20일차): 듣는 쪽(카메라의 AudioListener)에서 얼마나 크게 들릴지 어림한다 — 유니티 Logarithmic 감쇠와 같은 식

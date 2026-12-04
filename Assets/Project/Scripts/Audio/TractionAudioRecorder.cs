@@ -67,6 +67,8 @@ public class TractionAudioRecorder : MonoBehaviour
     private double startDsp;
     private float nextRow;
     private int lastPlayed;
+    // 추가 생성(21일차): 착지 쿵을 따로 센다(충돌음 전체 수로는 착지가 났는지 가릴 수 없었다).
+    private int lastLanded;
     private string stamp;
     private string notice;
     private float noticeUntil;
@@ -119,9 +121,11 @@ public class TractionAudioRecorder : MonoBehaviour
         startDsp = AudioSettings.dspTime;
         stamp = DateTime.Now.ToString("MMdd_HHmmss");
         lastPlayed = TractionImpactAudio.Played;
+        lastLanded = TractionImpactAudio.PlayedOf(TractionImpactAudio.Kind.Land);
         rows = new StringBuilder();
         rows.AppendLine("# 슬라이더(전체·오토바이·효과음·배경음악) " + string.Join(" ", Sliders()));
-        rows.AppendLine("t,section,kmh,timescale,bike_gain,bike_n,sfx_gain,sfx_n,music_gain,music_n,direct_gain,direct_n,rumble_gain,rumble_dist,impact_voices,impact_new");
+        // 수정(21일차): 끝에 바람·타이어 끼익·흙길 쓸림 크기(0~1)와 새 착지 쿵 수를 더했다.
+        rows.AppendLine("t,section,kmh,timescale,bike_gain,bike_n,sfx_gain,sfx_n,music_gain,music_n,direct_gain,direct_n,rumble_gain,rumble_dist,impact_voices,impact_new,wind,skid,dirt,land_new");
         nextRow = 0f;
         Show("● 소리 녹음 중 — F8으로 끝");
     }
@@ -180,8 +184,12 @@ public class TractionAudioRecorder : MonoBehaviour
         double t = AudioSettings.dspTime - startDsp;
         rows.Append($"{t:0.00},{(run != null ? run.SectionName : "")},{(bike != null ? bike.ForwardSpeed * 3.6f : 0f):0},{Time.timeScale:0.00}");
         for (int g = 0; g < Groups.Length; g++) rows.Append($",{groupGain[g]:0.000},{groupCount[g]}");
-        rows.AppendLine($",{rumbleGain:0.000},{rumbleDistance:0},{TractionImpactAudio.ActiveVoices},{played - lastPlayed}");
+        rows.Append($",{rumbleGain:0.000},{rumbleDistance:0},{TractionImpactAudio.ActiveVoices},{played - lastPlayed}");
         lastPlayed = played;
+        // 추가 생성(21일차): 바람·타이어 반복 소리 크기와 새 착지 쿵 수.
+        int landed = TractionImpactAudio.PlayedOf(TractionImpactAudio.Kind.Land);
+        rows.AppendLine($",{TractionBikeRideAudio.WindLevel:0.000},{TractionBikeRideAudio.SkidLevel:0.000},{TractionBikeRideAudio.DirtLevel:0.000},{landed - lastLanded}");
+        lastLanded = landed;
     }
 
     private static float Gain(AudioSource source, Vector3 ear)

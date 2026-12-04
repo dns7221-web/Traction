@@ -220,7 +220,8 @@ public class TractionSlipEffects : MonoBehaviour
     // 마찰 한계(extremumSlip)를 넘어선 정도를 0~1로 돌려준다. 0이면 그립 안쪽, 1이면 마찰 곡선이
     // 바닥(asymptoteSlip)까지 내려간 완전한 미끄러짐. 옆미끄러짐(코너)과 앞뒤 미끄러짐(휠스핀·락) 중
     // 큰 쪽을 쓴다. 노면 그립이 바꾸는 건 stiffness뿐이라 extremumSlip은 재질과 상관없이 같다.
-    private static float SlipIntensity(WheelCollider wheel, WheelHit hit)
+    // 수정(21일차): public으로 — 타이어 소리(TractionBikeRideAudio)가 자국·연기와 같은 기준으로 미끄러짐을 읽는다.
+    public static float SlipIntensity(WheelCollider wheel, WheelHit hit)
     {
         WheelFrictionCurve sideways = wheel.sidewaysFriction;
         WheelFrictionCurve forward = wheel.forwardFriction;
