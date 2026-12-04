@@ -324,7 +324,7 @@ public class TractionGapTest : MonoBehaviour
             pillar.transform.SetPositionAndRotation(points[i] + Vector3.down * (height * 0.5f + 1.2f), Quaternion.LookRotation(tangents[i]));
             pillar.transform.localScale = new Vector3(floorHalfWidth * 1.2f, height + 2f, 1.2f);
             pillar.GetComponent<MeshRenderer>().sharedMaterial = materials[1];
-            TractionConcrete.BoxUV(pillar); // 추가 생성(21일차): 기둥 크기에 맞춘 UV(늘어나지 않게)
+            TractionTexture.BoxUV(pillar); // 추가 생성(21일차): 기둥 크기에 맞춘 UV(늘어나지 않게)
         }
     }
 

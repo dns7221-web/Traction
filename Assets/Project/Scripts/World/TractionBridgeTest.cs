@@ -162,7 +162,9 @@ public class TractionBridgeTest : MonoBehaviour
         body = bike.GetComponent<Rigidbody>();
 
         roadMaterial = MakeMaterial(new Color(0.34f, 0.34f, 0.36f));
-        plankMaterial = MakeMaterial(new Color(0.55f, 0.40f, 0.26f));
+        // 수정(21일차): 다리 판자는 낡은 나뭇결 그림(plank_b_00001, 색은 예전 갈색에 맞춤, 못 찾으면 예전 단색) — 1 m에 한 장.
+        //   UV는 판자를 만들 때 TractionTexture.BoxUV로(판자는 x로 길어 결이 판자 길이를 따라간다, 판자마다 무늬를 민다).
+        plankMaterial = TractionTexture.Make("Wood_Plank", new Color(0.55f, 0.40f, 0.26f), Vector2.one, 0.05f);
         // 수정(21일차): 무너지는 판·기둥은 콘크리트 그림(못 찾으면 예전 회색). UV는 MakeBox에서 상자 크기에 맞춘다.
         slabMaterial = TractionConcrete.Make(Color.white, new Color(0.52f, 0.51f, 0.49f));
         ropeMaterial = MakeMaterial(new Color(0.35f, 0.28f, 0.2f));
@@ -236,7 +238,7 @@ public class TractionBridgeTest : MonoBehaviour
         go.transform.SetPositionAndRotation(center, rotation);
         go.transform.localScale = size;
         go.GetComponent<MeshRenderer>().sharedMaterial = material;
-        if (material == slabMaterial) TractionConcrete.BoxUV(go); // 추가 생성(21일차): 콘크리트 그림이 판·기둥 크기에 맞게(늘어나지 않게)
+        if (material == slabMaterial) TractionTexture.BoxUV(go); // 추가 생성(21일차): 콘크리트 그림이 판·기둥 크기에 맞게(늘어나지 않게)
         return go;
     }
 
@@ -285,6 +287,7 @@ public class TractionBridgeTest : MonoBehaviour
             Vector3 center = (a + b) * 0.5f - rotation * Vector3.up * (thickness * 0.5f);
             // 수정(21일차): 이름을 상수 PlankName으로(소리 쪽이 같은 이름을 읽는다).
             GameObject go = MakeBox(PlankName, root, center, rotation, new Vector3(plankWidth, thickness, Vector3.Distance(a, b) * 0.99f), plankMaterial);
+            TractionTexture.BoxUV(go, i % 5); // 추가 생성(21일차): 나뭇결이 판자 크기에 맞게, 판자마다 무늬를 밀어서(다섯 가지)
             go.layer = PieceLayer;
             Collider collider = go.GetComponent<Collider>();
             collider.excludeLayers = 1 << PieceLayer;

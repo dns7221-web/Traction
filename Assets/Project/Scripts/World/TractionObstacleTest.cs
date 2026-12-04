@@ -135,11 +135,16 @@ public class TractionObstacleTest : MonoBehaviour
         impact = bike.GetComponent<TractionDebrisImpact>();
         if (impact == null) impact = bike.gameObject.AddComponent<TractionDebrisImpact>();
 
-        barrelMaterial = MakeMaterial(new Color(0.75f, 0.28f, 0.18f));
-        // 수정(21일차): 상자·통나무에 그림(못 찾으면 예전 단색). 상자는 기본 Cube의 면마다 0~1 UV에 상자 한 면 그림이 그대로 들어간다.
-        //   통나무는 기본 Cylinder의 옆면 UV(가로 = 둘레, 세로 = 길이)에 껍질을 — 둘레 1 m·길이 3.2 m라 0.5 m에 한 장이 되게 (2, 6.4).
-        crateMaterial = MakeTextured("Wood_Crate", new Color(0.72f, 0.55f, 0.32f), Vector2.one);
-        logMaterial = MakeTextured("Wood_LogBark", new Color(0.42f, 0.30f, 0.20f), new Vector2(2f, 6.4f));
+        // 수정(21일차): 드럼통·상자·통나무에 그림(TractionTexture, 못 찾으면 예전 단색). 그림은 ComfyUI(SDXL)로 뽑아 손봤다 —
+        //   드럼통 = 빨간 칠 철판(drum_b_00001) + 코드로 합성한 위아래 테두리·가운데 고리 두 줄(옆면 UV 가로 = 둘레 1.82 m, 세로 = 높이 0.88 m에
+        //     딱 한 장), 뚜껑은 BarrelVisual이 칠만 있는 곳을 보게 한다.
+        //   상자 = 낡은 가로 판자(crate_b_00002) 위에 같은 판자를 잘라 만든 테두리·대각 버팀목·못을 합성(그림 모델이 상자 면을 자꾸 입체로
+        //     그려서) — 기본 Cube의 면마다 0~1 UV에 한 면 그림이 그대로 들어간다.
+        //   통나무 = 껍질(bark_b_00001) — 기본 Cylinder 옆면 UV(가로 = 둘레, 세로 = 길이)에, 둘레 1 m·길이 3.2 m라 0.5 m에 한 장이 되게 (2, 6.4).
+        //   색은 모두 예전 단색의 평균에 맞췄다.
+        barrelMaterial = TractionTexture.Make("Metal_Drum", new Color(0.75f, 0.28f, 0.18f), Vector2.one, 0.25f);
+        crateMaterial = TractionTexture.Make("Wood_Crate", new Color(0.72f, 0.55f, 0.32f), Vector2.one);
+        logMaterial = TractionTexture.Make("Wood_LogBark", new Color(0.42f, 0.30f, 0.20f), new Vector2(2f, 6.4f));
         standMaterial = MakeMaterial(new Color(0.42f, 0.30f, 0.20f)); // 시소 받침대(상자 모양이라 껍질 배율이 안 맞음)는 예전 단색
         plankMaterial = MakeMaterial(new Color(0.55f, 0.42f, 0.28f));
 
@@ -313,6 +318,28 @@ public class TractionObstacleTest : MonoBehaviour
     // 추가 생성(20일차): 드럼통 부딪힘용 10각기둥 — 한 번 만들어 모든 드럼통이 같이 쓴다.
     private static Mesh barrelHull;
 
+    // 추가 생성(21일차): 드럼통 보이는 메시. 기본 Cylinder의 뚜껑 UV는 원을 0~1 사각형에 펼친 것이라 옆면 그림(테두리·고리 띠 포함)이
+    //   통째로 뚜껑에 찍힌다. 뚜껑 정점의 UV만 옆면 그림에서 띠가 없는 칠 부분(가운데 고리 두 줄 사이)으로 좁혀 넣는다 —
+    //   지름 0.58 m 뚜껑에 옆면의 0.255 × 0.255 m 칸(가로 0.14·세로 0.29)을 같은 비율로. 한 번 만들어 모든 드럼통이 같이 쓴다.
+    private static Mesh barrelVisual;
+
+    private static Mesh BarrelVisual(Mesh source)
+    {
+        if (barrelVisual != null) return barrelVisual;
+        barrelVisual = Instantiate(source);
+        barrelVisual.name = "BarrelVisual";
+        Vector3[] normals = barrelVisual.normals;
+        Vector2[] uvs = barrelVisual.uv;
+        for (int i = 0; i < uvs.Length; i++)
+        {
+            if (Mathf.Abs(normals[i].y) < 0.5f) continue;   // 옆면은 그대로
+            uvs[i] = new Vector2(0.05f + uvs[i].x * 0.14f, 0.355f + uvs[i].y * 0.29f);
+        }
+        barrelVisual.uv = uvs;
+        barrelVisual.RecalculateTangents();
+        return barrelVisual;
+    }
+
     // 수정(20일차): standing — 세우는 드럼통만 볼록 메시, 눕히는 통나무는 기본 캡슐 그대로.
     private Rigidbody MakeCylinder(string name, Vector3 position, Quaternion rotation, float radius, float height, float mass, Material material, bool standing = true)
     {
@@ -324,6 +351,8 @@ public class TractionObstacleTest : MonoBehaviour
         //   수식으로 바로 접촉을 구해 볼록 메시보다 훨씬 싸다.
         if (standing)
         {
+            MeshFilter filter = go.GetComponent<MeshFilter>();
+            filter.sharedMesh = BarrelVisual(filter.sharedMesh); // 추가 생성(21일차): 뚜껑에 띠가 찍히지 않게
             Destroy(go.GetComponent<Collider>());
             MeshCollider collider = go.AddComponent<MeshCollider>();
             collider.sharedMesh = BarrelHull();
@@ -392,27 +421,6 @@ public class TractionObstacleTest : MonoBehaviour
         Material material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
         material.SetColor("_BaseColor", color);
         material.SetFloat("_Smoothness", 0.1f);
-        return material;
-    }
-
-    // 추가 생성(21일차): 나무 그림 재질 — Resources의 그림(name)과 노멀(name_Normal). ComfyUI(SDXL)로 뽑은 그림을 손봤다:
-    //   상자 = 낡은 가로 판자(crate_b_00002) 위에 같은 판자를 잘라 만든 테두리·대각 버팀목·못을 코드로 합성(그림 모델이 상자 면을
-    //   자꾸 입체로 그려서), 통나무 = 껍질(bark_b_00001)을 갈색으로. 둘 다 색은 예전 단색의 평균에 맞췄다. 그림을 못 찾으면 예전 단색.
-    //   기본 Cube·Cylinder 메시에는 접선이 들어 있어 노멀 맵이 바로 먹는다.
-    private static Material MakeTextured(string name, Color fallback, Vector2 tiling)
-    {
-        Material material = MakeMaterial(fallback);
-        Texture2D map = Resources.Load<Texture2D>(name);
-        if (map == null) return material;
-        material.SetColor("_BaseColor", Color.white);
-        material.SetTexture("_BaseMap", map);
-        material.SetTextureScale("_BaseMap", tiling);
-        Texture2D normal = Resources.Load<Texture2D>(name + "_Normal");
-        if (normal != null)
-        {
-            material.SetTexture("_BumpMap", normal);
-            material.EnableKeyword("_NORMALMAP");
-        }
         return material;
     }
 
