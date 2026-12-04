@@ -64,7 +64,7 @@ public class TractionObstacleTest : MonoBehaviour
     private GUIStyle style;
     private bool placeRequested;
     private bool running;
-    private Material barrelMaterial, crateMaterial, logMaterial, plankMaterial;
+    private Material barrelMaterial, crateMaterial, logMaterial, plankMaterial, standMaterial;
 
 #if UNITY_EDITOR
     private const string SessionKey = "Traction.ObstacleTest";
@@ -136,8 +136,11 @@ public class TractionObstacleTest : MonoBehaviour
         if (impact == null) impact = bike.gameObject.AddComponent<TractionDebrisImpact>();
 
         barrelMaterial = MakeMaterial(new Color(0.75f, 0.28f, 0.18f));
-        crateMaterial = MakeMaterial(new Color(0.72f, 0.55f, 0.32f));
-        logMaterial = MakeMaterial(new Color(0.42f, 0.30f, 0.20f));
+        // 수정(21일차): 상자·통나무에 그림(못 찾으면 예전 단색). 상자는 기본 Cube의 면마다 0~1 UV에 상자 한 면 그림이 그대로 들어간다.
+        //   통나무는 기본 Cylinder의 옆면 UV(가로 = 둘레, 세로 = 길이)에 껍질을 — 둘레 1 m·길이 3.2 m라 0.5 m에 한 장이 되게 (2, 6.4).
+        crateMaterial = MakeTextured("Wood_Crate", new Color(0.72f, 0.55f, 0.32f), Vector2.one);
+        logMaterial = MakeTextured("Wood_LogBark", new Color(0.42f, 0.30f, 0.20f), new Vector2(2f, 6.4f));
+        standMaterial = MakeMaterial(new Color(0.42f, 0.30f, 0.20f)); // 시소 받침대(상자 모양이라 껍질 배율이 안 맞음)는 예전 단색
         plankMaterial = MakeMaterial(new Color(0.55f, 0.42f, 0.28f));
 
         Rebuild();
@@ -304,7 +307,7 @@ public class TractionObstacleTest : MonoBehaviour
         stand.transform.SetParent(root, true);
         stand.transform.SetPositionAndRotation(center + Vector3.up * (pivotHeight * 0.45f), go.transform.rotation);
         stand.transform.localScale = new Vector3(plankWidth, pivotHeight * 0.9f, 0.3f);
-        stand.GetComponent<MeshRenderer>().sharedMaterial = logMaterial;
+        stand.GetComponent<MeshRenderer>().sharedMaterial = standMaterial;
     }
 
     // 추가 생성(20일차): 드럼통 부딪힘용 10각기둥 — 한 번 만들어 모든 드럼통이 같이 쓴다.
@@ -389,6 +392,27 @@ public class TractionObstacleTest : MonoBehaviour
         Material material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
         material.SetColor("_BaseColor", color);
         material.SetFloat("_Smoothness", 0.1f);
+        return material;
+    }
+
+    // 추가 생성(21일차): 나무 그림 재질 — Resources의 그림(name)과 노멀(name_Normal). ComfyUI(SDXL)로 뽑은 그림을 손봤다:
+    //   상자 = 낡은 가로 판자(crate_b_00002) 위에 같은 판자를 잘라 만든 테두리·대각 버팀목·못을 코드로 합성(그림 모델이 상자 면을
+    //   자꾸 입체로 그려서), 통나무 = 껍질(bark_b_00001)을 갈색으로. 둘 다 색은 예전 단색의 평균에 맞췄다. 그림을 못 찾으면 예전 단색.
+    //   기본 Cube·Cylinder 메시에는 접선이 들어 있어 노멀 맵이 바로 먹는다.
+    private static Material MakeTextured(string name, Color fallback, Vector2 tiling)
+    {
+        Material material = MakeMaterial(fallback);
+        Texture2D map = Resources.Load<Texture2D>(name);
+        if (map == null) return material;
+        material.SetColor("_BaseColor", Color.white);
+        material.SetTexture("_BaseMap", map);
+        material.SetTextureScale("_BaseMap", tiling);
+        Texture2D normal = Resources.Load<Texture2D>(name + "_Normal");
+        if (normal != null)
+        {
+            material.SetTexture("_BumpMap", normal);
+            material.EnableKeyword("_NORMALMAP");
+        }
         return material;
     }
 
