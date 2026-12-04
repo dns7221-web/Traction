@@ -128,6 +128,9 @@ public class TractionJumpTest : MonoBehaviour
         BuildMesh();
         predictedLine = MakeLine(new Color(1f, 0.85f, 0.2f), 0.12f);
         actualLine = MakeLine(new Color(0.25f, 0.9f, 1f), 0.07f);
+        // 수정(21일차): 다운힐에 끼워 넣은 점프에서는 예측(노란)·실제(파란) 궤적 선을 숨긴다 — 영상 연출에 방해(사용자).
+        //   선 계산·기록은 그대로 두고 그리기만 끈다(점프 시험장 단독 실행에서는 보인다). 다시 보기도 이 켜짐 상태를 따라 숨긴다.
+        if (embedded) predictedLine.enabled = actualLine.enabled = false;
         if (embedded) yield break;
 
         yield return new WaitForSeconds(1.5f);
