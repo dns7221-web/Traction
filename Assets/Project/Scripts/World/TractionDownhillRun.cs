@@ -68,6 +68,11 @@ public class TractionDownhillRun : MonoBehaviour
 
     // 추가 생성(20일차): 소리 녹음기(TractionAudioRecorder)가 몇 초에 어느 장면이었는지 적을 때 읽는다.
     public string SectionName => current >= 0 && current < sections.Count ? sections[current].Name : "";
+    // 추가 생성(21일차): 다시 보기 기록기(TractionReplay)가 판이 처음부터 시작됐는지(시작 시각이 바뀜·다시 선 횟수 0)·골인했는지 읽는다.
+    public bool IsManualRun => ready && mode == Mode.Manual;
+    public float RunStartedAt => startedAt;
+    public bool RunFinished => finished;
+    public int RunRetries => retries;
     private readonly List<Vector3> path = new List<Vector3>();
     private Vector3 finishPoint, finishForward, lip;
     private Camera finale;

@@ -27,7 +27,8 @@ public class TractionAudioRecorder : MonoBehaviour
     private static TractionAudioRecorder instance;
 
     // 오디오 스레드(녹음 탭)와 메인 스레드가 같이 보는 녹음 버퍼. lock으로 Count를 맞춘다.
-    private sealed class Capture
+    // 수정(21일차): 다시 보기(TractionReplay)가 같은 탭으로 그 판 소리를 받으려고 private → internal.
+    internal sealed class Capture
     {
         public short[] Samples;
         public int Count;
@@ -36,7 +37,7 @@ public class TractionAudioRecorder : MonoBehaviour
     }
 
     // AudioListener 오브젝트에 붙어 최종 소리를 받는 탭.
-    private sealed class Tap : MonoBehaviour
+    internal sealed class Tap : MonoBehaviour
     {
         public Capture Target;
 

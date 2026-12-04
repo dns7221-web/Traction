@@ -92,7 +92,8 @@ public class TractionClothWind : MonoBehaviour
         bool teleported = bike != previousBike || DetectTeleport();
 
         // 바이크에 탔을 때만, 앞으로 가는 속도에 비례해서.
-        float speed = bike != null ? Mathf.Max(0f, bike.ForwardSpeed) : 0f;
+        // 수정(21일차): 다시 보기 중에는 물리가 멈춰 바이크 속도가 0이므로 기록에서 계산한 속도를 쓴다.
+        float speed = TractionReplay.Playing ? Mathf.Max(0f, TractionReplay.BikeForwardSpeed) : bike != null ? Mathf.Max(0f, bike.ForwardSpeed) : 0f;
         float ratio = speed / 27.8f;
         phase += (waveBaseHz + waveHzAt100 * ratio) * Time.deltaTime;
 
@@ -189,8 +190,9 @@ public class TractionClothWind : MonoBehaviour
         float accelUp = 0f;
         if (bikeBody != null && Time.deltaTime > 0f)
         {
-            accelUp = Vector3.Dot(bikeBody.linearVelocity - lastBikeVelocity, bike.transform.up) / Time.deltaTime;
-            lastBikeVelocity = bikeBody.linearVelocity;
+            Vector3 velocity = TractionReplay.Playing ? TractionReplay.BikeVelocity : bikeBody.linearVelocity;   // 수정(21일차): 위와 같은 이유
+            accelUp = Vector3.Dot(velocity - lastBikeVelocity, bike.transform.up) / Time.deltaTime;
+            lastBikeVelocity = velocity;
         }
         Vector3 side = bike != null ? bike.transform.right : Vector3.right;
         Vector3 up = bike != null ? bike.transform.up : Vector3.up;
