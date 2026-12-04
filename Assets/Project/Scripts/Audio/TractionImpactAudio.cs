@@ -15,15 +15,18 @@ public class TractionImpactAudio : MonoBehaviour
 {
     // 수정(20일차): 물체 돌파 물체(드럼통·나무 상자·통나무) 추가.
     // 수정(21일차): 바이크가 닿는 소리 — 착지 쿵(Land), 출렁다리 판자 덜컥(BridgeKnock)·삐걱(BridgeCreak) 추가(TractionBikeContactAudio가 튼다).
-    public enum Kind { RockHeavy, RockLight, Barrel, Crate, Log, Land, BridgeKnock, BridgeCreak }
+    // 수정(21일차): 무너지는 길의 콘크리트 판(Slab) 추가 — 산사태 바위와 같은 소리를 쓰면 섞여서 안 들렸다(사용자).
+    public enum Kind { RockHeavy, RockLight, Barrel, Crate, Log, Land, BridgeKnock, BridgeCreak, Slab }
 
     private const int MaxVoices = 12;
     private static readonly string[] Folders = { "Sfx/RockHeavy", "Sfx/RockLight", "Sfx/Barrel", "Sfx/Crate", "Sfx/Log",
-                                                 "Sfx/Land", "Sfx/BridgeKnock", "Sfx/BridgeCreak" };
+                                                 "Sfx/Land", "Sfx/BridgeKnock", "Sfx/BridgeCreak", "Sfx/Slab" };
     // 종류별 소리가 들리는 거리: 이 안에서는 최대 크기, 밖으로 멀어질수록 거리에 반비례해 작아진다(Logarithmic).
     // 수정(20일차): 잘 안 들렸다(사용자) — 6·3 m → 15·8 m.
     // 수정(21일차): 착지 15 m, 다리 덜컥·삐걱 10 m 추가(카메라가 바이크 뒤 몇 m라 바이크 소리는 거의 최대 크기로 들린다).
-    private static readonly float[] MinDistances = { 15f, 8f, 12f, 10f, 12f, 15f, 10f, 10f };
+    // 수정(21일차): 판 무너짐 40 m — 판은 바이크 20~50 m 뒤(산사태보다 뒤)에서 빠지므로 거리로 줄면 안 들린다. 크게 들리는 만큼
+    //   음이 꽉 찼을 때도 작은 바위 소리를 밀어내고 먼저 난다(Spawn의 가로채기).
+    private static readonly float[] MinDistances = { 15f, 8f, 12f, 10f, 12f, 15f, 10f, 10f, 40f };
     // 추가 생성(20일차): 듣는 쪽에서 이보다 작게 들릴 소리는 틀지 않는다(멀리 산사태 뒤쪽에서 튀는 바위가 음 자리만 차지했다).
     private const float MinHeard = 0.03f;
 

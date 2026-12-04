@@ -460,12 +460,21 @@ public class TractionBridgeTest : MonoBehaviour
         slabs[i].angularVelocity = right * Random.Range(-0.5f, 0.3f) + forward * Random.Range(-0.5f, 0.5f);
         slabs[i].linearVelocity = Vector3.down * 0.5f;
 
-        // 추가 생성(21일차): 무너지는 소리 — 판이 빠지는 순간 그 자리에서 큰 바위 충돌음을 낮고 크게.
+        // 추가 생성(21일차): 무너지는 소리 — 판이 빠지는 순간 그 자리에서 콘크리트가 쩍 부러지는 소리.
         //   판은 서로 안 부딪히고 길 아래 허공으로 떨어져서, 바닥에 닿는 소리만으로는 카메라 근처에서 거의 들리지 않는다.
-        //   새로 뽑지 않고 큰 바위 소리(RockHeavy)를 다시 쓴다. 판이 collapseSpeed로 차례로 빠지므로(4 m 판 · 16 m/s → 0.25초 간격)
-        //   소리가 바이크 뒤에서 쫓아오는 박자가 된다.
-        TractionImpactAudio.Play(TractionImpactAudio.Kind.RockHeavy, slabs[i].position, 0.85f, Random.Range(0.62f, 0.72f));
+        //   판이 collapseSpeed로 차례로 빠지므로(4 m 판 · 16 m/s → 0.25초 간격) 소리가 바이크 뒤에서 쫓아오는 박자가 된다.
+        // 수정(21일차): 큰 바위 소리(RockHeavy)를 다시 쓰던 것을 판 전용 소리(Slab, 들리는 거리 40 m)로 — 산사태 바위 소리와 섞여 안 들렸다(사용자).
+        //   2초짜리 소리라 판마다 틀면 8개가 겹쳐 음 자리를 다 먹고 찢어지므로 SlabSoundGap마다 한 번만 낸다.
+        if (Time.time >= nextSlabSound)
+        {
+            TractionImpactAudio.Play(TractionImpactAudio.Kind.Slab, slabs[i].position, 1f, Random.Range(0.92f, 1.05f));
+            nextSlabSound = Time.time + SlabSoundGap;
+        }
     }
+
+    // 추가 생성(21일차): 판 무너지는 소리 사이 최소 간격(초) — 판 12장 중 6번쯤 난다.
+    private const float SlabSoundGap = 0.45f;
+    private float nextSlabSound;
 
     private void DrawRopes()
     {

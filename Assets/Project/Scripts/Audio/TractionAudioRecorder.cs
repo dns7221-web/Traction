@@ -69,6 +69,8 @@ public class TractionAudioRecorder : MonoBehaviour
     private int lastPlayed;
     // 추가 생성(21일차): 착지 쿵을 따로 센다(충돌음 전체 수로는 착지가 났는지 가릴 수 없었다).
     private int lastLanded;
+    // 추가 생성(21일차): 판 무너지는 소리도 따로 센다.
+    private int lastSlab;
     private string stamp;
     private string notice;
     private float noticeUntil;
@@ -122,10 +124,11 @@ public class TractionAudioRecorder : MonoBehaviour
         stamp = DateTime.Now.ToString("MMdd_HHmmss");
         lastPlayed = TractionImpactAudio.Played;
         lastLanded = TractionImpactAudio.PlayedOf(TractionImpactAudio.Kind.Land);
+        lastSlab = TractionImpactAudio.PlayedOf(TractionImpactAudio.Kind.Slab);
         rows = new StringBuilder();
         rows.AppendLine("# 슬라이더(전체·오토바이·효과음·배경음악) " + string.Join(" ", Sliders()));
         // 수정(21일차): 끝에 바람·타이어 끼익·흙길 쓸림 크기(0~1)와 새 착지 쿵 수, 트랙션 컨트롤이 토크를 자르는 중인지(tc 0/1)를 더했다.
-        rows.AppendLine("t,section,kmh,timescale,bike_gain,bike_n,sfx_gain,sfx_n,music_gain,music_n,direct_gain,direct_n,rumble_gain,rumble_dist,impact_voices,impact_new,wind,skid,dirt,land_new,tc");
+        rows.AppendLine("t,section,kmh,timescale,bike_gain,bike_n,sfx_gain,sfx_n,music_gain,music_n,direct_gain,direct_n,rumble_gain,rumble_dist,impact_voices,impact_new,wind,skid,dirt,land_new,tc,slab_new");
         nextRow = 0f;
         Show("● 소리 녹음 중 — F8으로 끝");
     }
@@ -188,8 +191,12 @@ public class TractionAudioRecorder : MonoBehaviour
         lastPlayed = played;
         // 추가 생성(21일차): 바람·타이어 반복 소리 크기와 새 착지 쿵 수.
         int landed = TractionImpactAudio.PlayedOf(TractionImpactAudio.Kind.Land);
-        rows.AppendLine($",{TractionBikeRideAudio.WindLevel:0.000},{TractionBikeRideAudio.SkidLevel:0.000},{TractionBikeRideAudio.DirtLevel:0.000},{landed - lastLanded},{(bike != null && bike.TractionLimiting ? 1 : 0)}");
+        rows.Append($",{TractionBikeRideAudio.WindLevel:0.000},{TractionBikeRideAudio.SkidLevel:0.000},{TractionBikeRideAudio.DirtLevel:0.000},{landed - lastLanded},{(bike != null && bike.TractionLimiting ? 1 : 0)}");
         lastLanded = landed;
+        // 추가 생성(21일차): 끝에 판 무너지는 소리 수(slab_new)를 쓰고 줄을 끝낸다.
+        int slabbed = TractionImpactAudio.PlayedOf(TractionImpactAudio.Kind.Slab);
+        rows.AppendLine($",{slabbed - lastSlab}");
+        lastSlab = slabbed;
     }
 
     private static float Gain(AudioSource source, Vector3 ear)
