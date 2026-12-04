@@ -201,7 +201,7 @@ public class TractionBarrierScrape : MonoBehaviour
             emit.startColor = Color.Lerp(sparkHot, sparkCool, UnityEngine.Random.value * 0.5f);
             emit.startLifetime = UnityEngine.Random.Range(0.2f, 0.45f);
             emit.startSize = UnityEngine.Random.Range(0.02f, 0.05f);
-            sparks.Emit(emit, 1);
+            TractionReplay.Emit(sparks, emit, 1);  // 수정(21일차): 다시 보기가 같은 자리에 다시 뿜게 TractionReplay.Emit으로(기록 중이면 적어 둔다)
         }
     }
 

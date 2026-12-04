@@ -290,7 +290,7 @@ public class TractionRockfall : MonoBehaviour
             Throw(pebbles[nextPebble], from, -right * (spot.Slope * Random.Range(1.5f, 4.5f)) + Vector3.down * Random.Range(0f, 2f), 5f);
             nextPebble = (nextPebble + 1) % pebbles.Count;
         }
-        if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * 0.25f));
+        if (impulse != null) TractionReplay.Impulse(impulse, Vector3.down * (shake * 0.25f));  // 수정(21일차): 다시 보기에서도 같은 순간 흔들리게 기록
         if (dust == null) return;
         Vector3 edge = track.PointAt(spot.At - 4f, out Vector3 along) + Vector3.Cross(Vector3.up, along) * (spot.Slope * 8.5f);
         for (int i = 0; i < 8; i++)
@@ -302,7 +302,7 @@ public class TractionRockfall : MonoBehaviour
                 startSize = Random.Range(2f, 4f),
                 startColor = new Color(0.55f, 0.47f, 0.38f, 0.35f),
             };
-            dust.Emit(emit, 1);
+            TractionReplay.Emit(dust, emit, 1);  // 수정(21일차): 다시 보기가 같은 자리에 다시 뿜게 TractionReplay.Emit으로(기록 중이면 적어 둔다)
         }
     }
 
@@ -384,7 +384,7 @@ public class TractionRockfall : MonoBehaviour
         spot.Body.linearDamping = 0.2f;
         spot.Body.angularDamping = 0.05f;
         spot.Body.linearVelocity = forward * (shared * 1.25f) + Vector3.Cross(Vector3.up, forward) * (aside >= 0f ? 4f : -4f) + Vector3.up * 3f;
-        if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * 1.5f));
+        if (impulse != null) TractionReplay.Impulse(impulse, Vector3.down * (shake * 1.5f));
     }
 
     private void NearMiss(Spot spot)
@@ -394,7 +394,7 @@ public class TractionRockfall : MonoBehaviour
         if (!view) return;
         Time.timeScale = slowScale;
         slowUntil = Time.unscaledTime + slowSeconds;
-        if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * 0.5f));
+        if (impulse != null) TractionReplay.Impulse(impulse, Vector3.down * (shake * 0.5f));
     }
 
     private void Land(Spot spot)
@@ -408,7 +408,7 @@ public class TractionRockfall : MonoBehaviour
         spot.Body.linearVelocity = new Vector3(velocity.x * 0.2f, velocity.y, velocity.z * 0.2f);
 
         float ahead = Vector3.Distance(spot.Target, body.position);
-        if (impulse != null) impulse.GenerateImpulse(Vector3.down * (shake * Mathf.Clamp01(25f / Mathf.Max(5f, ahead))));
+        if (impulse != null) TractionReplay.Impulse(impulse, Vector3.down * (shake * Mathf.Clamp01(25f / Mathf.Max(5f, ahead))));
         if (dust == null) return;
         for (int i = 0; i < 14; i++)
         {
@@ -420,7 +420,7 @@ public class TractionRockfall : MonoBehaviour
                 startSize = Random.Range(1.5f, 3.5f),
                 startColor = new Color(0.55f, 0.47f, 0.38f, 0.45f),
             };
-            dust.Emit(emit, 1);
+            TractionReplay.Emit(dust, emit, 1);  // 수정(21일차): 다시 보기가 같은 자리에 다시 뿜게 TractionReplay.Emit으로(기록 중이면 적어 둔다)
         }
     }
 

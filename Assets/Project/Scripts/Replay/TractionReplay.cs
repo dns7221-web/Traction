@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -14,6 +15,8 @@ using UnityEngine.InputSystem;
 //   - 시계는 "탈 때의 실제 시간"이다. 주행 중 슬로 모션(점프)이 있었으면 다시 보기에서도 그대로 느리게 보이고, 같은 시계로 녹음한 그 판 소리와 맞는다.
 //   - 다시 틀 때는 Physics.simulationMode를 Script로 바꿔 물리를 멈추고, 주행 스크립트(Traction*)와 Animator를 끈다. 머리카락(유니티 Cloth)은
 //     켜 둔다 — 뼈가 움직이는 대로 다시 계산되므로 슬로 모션에서도 자연스럽게 날린다.
+//   - 추가 생성(21일차, ④): 스크립트가 그때그때 만드는 효과도 다시 튼다 — 입자(타이어 연기·먼지·불꽃)와 카메라 흔들림은 그 함수를 이 클래스를 거쳐
+//     부르게 해서(Emit·Impulse) 시각과 값을 적어 두고, 스키드 자국(TrailRenderer)·다리 밧줄(LineRenderer)·낙석 표시(SpriteRenderer)는 상태를 샘플마다 담는다.
 //   - 카메라는 TractionReplayShots가 기록을 보고 시네머신 카메라를 놓는다. 영상 파일은 편집기 쪽 TractionReplayVideo가 리코더로 뽑는다.
 //   - 씬을 건드리지 않게 RuntimeInitializeOnLoadMethod로 Play마다 스스로 생긴다(소리 녹음기와 같은 방식). 직접 타는 다운힐에서만 기록한다.
 //
@@ -41,6 +44,20 @@ public class TractionReplay : MonoBehaviour
     public static event Action<string> VideoRequested;
     public static event Action PlaybackStopped;
 
+    // 추가 생성(21일차, ④): 입자를 뿜고, 기록 중이면 시각·값을 적어 둔다. 다시 볼 때 같은 시각에 같은 값으로 다시 뿜는다.
+    public static void Emit(ParticleSystem system, ParticleSystem.EmitParams emit, int count)
+    {
+        system.Emit(emit, count);
+        if (instance != null && instance.recording) instance.recordingTake.Emits.Add(new EmitEvent { Time = instance.Now, System = system, Emit = emit, Count = count });
+    }
+
+    // 추가 생성(21일차, ④): 카메라 흔들림(낙석)도 같은 방식으로. 다시 보기 카메라에는 CinemachineImpulseListener를 붙여 둔다.
+    public static void Impulse(CinemachineImpulseSource source, Vector3 velocity)
+    {
+        source.GenerateImpulse(velocity);
+        if (instance != null && instance.recording) instance.recordingTake.Impulses.Add(new ImpulseEvent { Time = instance.Now, Source = source, Velocity = velocity });
+    }
+
     // 한 물체의 기록. 샘플 번호 k는 목록의 k - First 번째(처음 보기 전은 첫 값, 부서진 뒤는 마지막 값).
     internal sealed class Track
     {
@@ -62,6 +79,80 @@ public class TractionReplay : MonoBehaviour
         }
     }
 
+    // 추가 생성(21일차, ④): 스키드 자국 하나. 풀에서 꺼내 쓰므로 켜짐·그리는 중인지를 샘플마다 담고, 그리기 시작할 때의 색(아스팔트·흙)을 적는다.
+    internal sealed class TrailTrack
+    {
+        public readonly TrailRenderer Trail;
+        public readonly int First;
+        public readonly List<Vector3> Positions = new List<Vector3>();
+        public readonly List<Quaternion> Rotations = new List<Quaternion>();
+        public readonly List<bool> Active = new List<bool>();
+        public readonly List<bool> Emitting = new List<bool>();
+        public readonly List<(int Sample, Gradient Gradient)> Gradients = new List<(int, Gradient)>();
+
+        public TrailTrack(TrailRenderer trail, int first)
+        {
+            Trail = trail;
+            First = first;
+        }
+
+        public Gradient GradientAt(int sample)
+        {
+            Gradient found = null;
+            foreach ((int Sample, Gradient Gradient) g in Gradients)
+            {
+                if (g.Sample <= sample) found = g.Gradient;
+            }
+            return found;
+        }
+    }
+
+    // 추가 생성(21일차, ④): 선(다리 밧줄·점프 궤적). 점 위치를 매 프레임 스크립트가 고치므로 점 목록째 담는다.
+    internal sealed class LineTrack
+    {
+        public readonly LineRenderer Line;
+        public readonly int First;
+        public readonly List<bool> Enabled = new List<bool>();
+        public readonly List<int> Starts = new List<int>();
+        public readonly List<int> Counts = new List<int>();
+        public readonly List<Vector3> Points = new List<Vector3>();
+
+        public LineTrack(LineRenderer line, int first)
+        {
+            Line = line;
+            First = first;
+        }
+    }
+
+    // 추가 생성(21일차, ④): 켜고 끄는 그림(낙석 떨어질 자리 표시).
+    internal sealed class SpriteTrack
+    {
+        public readonly SpriteRenderer Sprite;
+        public readonly int First;
+        public readonly List<bool> Enabled = new List<bool>();
+
+        public SpriteTrack(SpriteRenderer sprite, int first)
+        {
+            Sprite = sprite;
+            First = first;
+        }
+    }
+
+    internal struct EmitEvent
+    {
+        public float Time;
+        public ParticleSystem System;
+        public ParticleSystem.EmitParams Emit;
+        public int Count;
+    }
+
+    internal struct ImpulseEvent
+    {
+        public float Time;
+        public CinemachineImpulseSource Source;
+        public Vector3 Velocity;
+    }
+
     // 기록 한 판. 카메라 연출(TractionReplayShots)은 바이크 위치·구간 시각·공중에 뜬 때를 읽는다.
     public sealed class Take
     {
@@ -80,6 +171,11 @@ public class TractionReplay : MonoBehaviour
         internal TractionAudioRecorder.Capture Audio;
         internal int SampleRate;
         internal AudioClip Clip;
+        internal readonly List<TrailTrack> Trails = new List<TrailTrack>();   // 추가 생성(21일차, ④)
+        internal readonly List<LineTrack> Lines = new List<LineTrack>();
+        internal readonly List<SpriteTrack> Sprites = new List<SpriteTrack>();
+        internal readonly List<EmitEvent> Emits = new List<EmitEvent>();
+        internal readonly List<ImpulseEvent> Impulses = new List<ImpulseEvent>();
 
         public float Length => Times.Count > 0 ? Times[Times.Count - 1] : 0f;
 
@@ -156,12 +252,16 @@ public class TractionReplay : MonoBehaviour
     private readonly HashSet<Transform> scannedRoots = new HashSet<Transform>();
     private readonly List<Transform> childBuffer = new List<Transform>();
     private TractionAudioRecorder.Tap audioTap;
+    private readonly HashSet<Component> fxSeen = new HashSet<Component>();   // 추가 생성(21일차, ④): 이미 담은 자국·선·그림
+    private Vector3[] lineBuffer = new Vector3[256];
+    private float Now => Time.unscaledTime - startUnscaled;
 
     // 다시 보기
     private Take playingTake;
     private bool playing;
     private float clock, speed = 1f;
     private int cursor, cut;
+    private int emitCursor, impulseCursor;   // 추가 생성(21일차, ④): 다음에 다시 낼 입자·흔들림 번호
     private TractionReplayShots shots;
     private AudioSource rideAudio;
     private SimulationMode savedSimulation;
@@ -285,6 +385,7 @@ public class TractionReplay : MonoBehaviour
         recordingTake = new Take { Bike = bike.transform };
         trackOf.Clear();
         scannedRoots.Clear();
+        fxSeen.Clear();
         startUnscaled = Time.unscaledTime;
         nextScan = 0f;
         lastSection = null;
@@ -315,6 +416,20 @@ public class TractionReplay : MonoBehaviour
     {
         foreach (Rigidbody body in FindObjectsByType<Rigidbody>(FindObjectsSortMode.None)) AddHierarchy(body.transform);
         foreach (Animator animator in FindObjectsByType<Animator>(FindObjectsSortMode.None)) AddHierarchy(animator.transform);
+        // 추가 생성(21일차, ④): 스키드 자국은 풀에 꺼진 채 있다가 쓰이므로 꺼진 것까지 찾는다.
+        int first = recordingTake.Times.Count;
+        foreach (TrailRenderer trail in FindObjectsByType<TrailRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (fxSeen.Add(trail)) recordingTake.Trails.Add(new TrailTrack(trail, first));
+        }
+        foreach (LineRenderer line in FindObjectsByType<LineRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (fxSeen.Add(line)) recordingTake.Lines.Add(new LineTrack(line, first));
+        }
+        foreach (SpriteRenderer sprite in FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (fxSeen.Add(sprite)) recordingTake.Sprites.Add(new SpriteTrack(sprite, first));
+        }
     }
 
     // 그 물체와 아래 전부, 그리고 위쪽 부모를 담는다(부모가 움직이면 자식도 같이 움직이므로). 카메라는 빼다 — 다시 보기 카메라가 따로 있다.
@@ -360,6 +475,41 @@ public class TractionReplay : MonoBehaviour
             track.Positions.Add(position);
             track.Rotations.Add(rotation);
             track.Active.Add(t.gameObject.activeSelf);
+        }
+        SampleEffects(take);
+    }
+
+    // 추가 생성(21일차, ④): 자국·선·그림의 지금 상태를 담는다.
+    private void SampleEffects(Take take)
+    {
+        int sample = take.Times.Count - 1;
+        foreach (TrailTrack track in take.Trails)
+        {
+            TrailRenderer trail = track.Trail;
+            if (trail == null) continue;
+            bool emitting = trail.emitting && trail.gameObject.activeInHierarchy;
+            // 색은 그리기 시작할 때만 읽는다(colorGradient는 읽을 때마다 새 객체를 만든다).
+            if (emitting && (track.Emitting.Count == 0 || !track.Emitting[track.Emitting.Count - 1])) track.Gradients.Add((sample, trail.colorGradient));
+            track.Positions.Add(trail.transform.position);
+            track.Rotations.Add(trail.transform.rotation);
+            track.Active.Add(trail.gameObject.activeSelf);
+            track.Emitting.Add(emitting);
+        }
+        foreach (LineTrack track in take.Lines)
+        {
+            LineRenderer line = track.Line;
+            if (line == null) continue;
+            int count = line.positionCount;
+            if (lineBuffer.Length < count) lineBuffer = new Vector3[count * 2];
+            line.GetPositions(lineBuffer);
+            track.Enabled.Add(line.enabled && line.gameObject.activeInHierarchy);
+            track.Starts.Add(track.Points.Count);
+            track.Counts.Add(count);
+            for (int i = 0; i < count; i++) track.Points.Add(lineBuffer[i]);
+        }
+        foreach (SpriteTrack track in take.Sprites)
+        {
+            if (track.Sprite != null) track.Enabled.Add(track.Sprite.enabled && track.Sprite.gameObject.activeInHierarchy);
         }
     }
 
@@ -413,6 +563,7 @@ public class TractionReplay : MonoBehaviour
         playingTake = take;
         notice = null;
         Freeze();
+        ResetEffects(take);
         shots = new TractionReplayShots(take, cut);
         playing = true;
         clock = 0f;
@@ -474,6 +625,7 @@ public class TractionReplay : MonoBehaviour
         }
         speed = Mathf.MoveTowards(speed, shots.SpeedAt(clock), frame * SpeedChangeRate);
         Apply(clock);
+        PlayEvents();
         shots.Update(clock);
         Time.timeScale = Mathf.Max(0.01f, speed * playingTake.Scales[cursor]);
 
@@ -510,9 +662,95 @@ public class TractionReplay : MonoBehaviour
             target.SetLocalPositionAndRotation(position, Quaternion.Slerp(track.Rotations[i0], track.Rotations[i1], a));
         }
 
+        ApplyEffects(take, next, a);
+
         float gameSpan = take.GameTimes[next] - take.GameTimes[cursor];
         BikeVelocity = gameSpan > 1e-4f ? (take.BikePositions[next] - take.BikePositions[cursor]) / gameSpan : Vector3.zero;
         BikeForwardSpeed = Vector3.Dot(BikeVelocity, take.BikeRotations[cursor] * Vector3.forward);
+    }
+
+    // 추가 생성(21일차, ④): 다시 보기를 시작할 때 탈 때 남은 입자·자국을 지우고, 적어 둔 입자·흔들림을 처음부터 다시 낸다.
+    private void ResetEffects(Take take)
+    {
+        emitCursor = impulseCursor = 0;
+        HashSet<ParticleSystem> cleared = new HashSet<ParticleSystem>();
+        foreach (EmitEvent e in take.Emits)
+        {
+            if (e.System != null && cleared.Add(e.System)) e.System.Clear(true);
+        }
+        foreach (TrailTrack track in take.Trails)
+        {
+            if (track.Trail == null) continue;
+            track.Trail.emitting = false;
+            track.Trail.Clear();
+        }
+    }
+
+    // 추가 생성(21일차, ④): 시계가 지난 입자·흔들림을 낸다. 입자는 게임 시간으로 움직이므로 슬로 모션이면 같이 느려진다.
+    private void PlayEvents()
+    {
+        List<EmitEvent> emits = playingTake.Emits;
+        for (; emitCursor < emits.Count && emits[emitCursor].Time <= clock; emitCursor++)
+        {
+            EmitEvent e = emits[emitCursor];
+            if (e.System != null) e.System.Emit(e.Emit, e.Count);
+        }
+        List<ImpulseEvent> impulses = playingTake.Impulses;
+        for (; impulseCursor < impulses.Count && impulses[impulseCursor].Time <= clock; impulseCursor++)
+        {
+            ImpulseEvent e = impulses[impulseCursor];
+            if (e.Source != null) e.Source.GenerateImpulse(e.Velocity);
+        }
+    }
+
+    // 추가 생성(21일차, ④): 자국·선·그림을 시계 자리로. 자국은 그리기 시작하는 순간 그 자리로 옮기고 비운 뒤 그 판의 색으로 그린다(풀 재사용과 같은 순서).
+    private void ApplyEffects(Take take, int next, float a)
+    {
+        foreach (TrailTrack track in take.Trails)
+        {
+            TrailRenderer trail = track.Trail;
+            int count = track.Positions.Count;
+            if (trail == null || count == 0) continue;
+            int i0 = Mathf.Clamp(cursor - track.First, 0, count - 1), i1 = Mathf.Clamp(next - track.First, 0, count - 1);
+            GameObject go = trail.gameObject;
+            if (!track.Active[i0])
+            {
+                trail.emitting = false;
+                if (go.activeSelf) go.SetActive(false);
+                continue;
+            }
+            if (!go.activeSelf) go.SetActive(true);
+            Vector3 p0 = track.Positions[i0], p1 = track.Positions[i1];
+            trail.transform.SetPositionAndRotation((p1 - p0).sqrMagnitude > SnapSqr ? p0 : Vector3.LerpUnclamped(p0, p1, a), track.Rotations[i0]);
+            bool emitting = track.Emitting[i0];
+            if (emitting && !trail.emitting)
+            {
+                trail.Clear();
+                Gradient gradient = track.GradientAt(cursor);
+                if (gradient != null) trail.colorGradient = gradient;
+                trail.emitting = true;
+            }
+            else if (!emitting && trail.emitting) trail.emitting = false;
+        }
+        foreach (LineTrack track in take.Lines)
+        {
+            LineRenderer line = track.Line;
+            int count = track.Enabled.Count;
+            if (line == null || count == 0) continue;
+            int i0 = Mathf.Clamp(cursor - track.First, 0, count - 1), i1 = Mathf.Clamp(next - track.First, 0, count - 1);
+            if (line.enabled != track.Enabled[i0]) line.enabled = track.Enabled[i0];
+            int n = track.Counts[i0], s0 = track.Starts[i0], s1 = track.Starts[i1];
+            bool blend = track.Counts[i1] == n;
+            if (line.positionCount != n) line.positionCount = n;
+            for (int j = 0; j < n; j++) line.SetPosition(j, blend ? Vector3.LerpUnclamped(track.Points[s0 + j], track.Points[s1 + j], a) : track.Points[s0 + j]);
+        }
+        foreach (SpriteTrack track in take.Sprites)
+        {
+            int count = track.Enabled.Count;
+            if (track.Sprite == null || count == 0) continue;
+            bool on = track.Enabled[Mathf.Clamp(cursor - track.First, 0, count - 1)];
+            if (track.Sprite.enabled != on) track.Sprite.enabled = on;
+        }
     }
 
     // 물리·주행 스크립트·애니메이터·다른 카메라(골인 피날레)·지금 나는 소리를 멈춘다. 끝나면 Unfreeze가 그대로 되돌린다.

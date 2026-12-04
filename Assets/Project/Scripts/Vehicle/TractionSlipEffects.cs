@@ -283,7 +283,7 @@ public class TractionSlipEffects : MonoBehaviour
             emit.position = position + Random.insideUnitSphere * 0.15f;
             emit.velocity = carried + normal * Random.Range(0.5f, 1.5f) + Random.insideUnitSphere * 0.6f;
             emit.startColor = color;
-            particles.Emit(emit, 1);
+            TractionReplay.Emit(particles, emit, 1);  // 수정(21일차): 다시 보기가 같은 자리에 다시 뿜게 TractionReplay.Emit으로(기록 중이면 적어 둔다)
         }
     }
 

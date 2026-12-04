@@ -223,6 +223,7 @@ public sealed class TractionReplayShots
         lens.FarClipPlane = farClip;
         camera.Lens = lens;
         camera.Priority.Value = 1000;   // 주행용 카메라보다 위
+        go.AddComponent<CinemachineImpulseListener>();   // 추가 생성(21일차, ④): 낙석 흔들림을 다시 보기 카메라도 받는다
         return camera;
     }
 
