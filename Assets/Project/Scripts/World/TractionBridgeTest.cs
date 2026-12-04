@@ -340,6 +340,9 @@ public class TractionBridgeTest : MonoBehaviour
             slab.isKinematic = true;
             slab.interpolation = RigidbodyInterpolation.Interpolate;
             slabs.Add(slab);
+            // 추가 생성(21일차): 떨어진 판이 어딘가에 부딪히면 큰 바위 충돌음(낮게 — 1.5 t 콘크리트). 직접 타는 판에서만 소리가 난다
+            //   (TractionImpactAudio.Prepare 전에는 Play가 아무것도 안 한다).
+            go.AddComponent<TractionImpactSound>().Set(TractionImpactAudio.Kind.RockHeavy, 0.7f);
         }
     }
 
@@ -456,6 +459,12 @@ public class TractionBridgeTest : MonoBehaviour
         slabs[i].isKinematic = false;
         slabs[i].angularVelocity = right * Random.Range(-0.5f, 0.3f) + forward * Random.Range(-0.5f, 0.5f);
         slabs[i].linearVelocity = Vector3.down * 0.5f;
+
+        // 추가 생성(21일차): 무너지는 소리 — 판이 빠지는 순간 그 자리에서 큰 바위 충돌음을 낮고 크게.
+        //   판은 서로 안 부딪히고 길 아래 허공으로 떨어져서, 바닥에 닿는 소리만으로는 카메라 근처에서 거의 들리지 않는다.
+        //   새로 뽑지 않고 큰 바위 소리(RockHeavy)를 다시 쓴다. 판이 collapseSpeed로 차례로 빠지므로(4 m 판 · 16 m/s → 0.25초 간격)
+        //   소리가 바이크 뒤에서 쫓아오는 박자가 된다.
+        TractionImpactAudio.Play(TractionImpactAudio.Kind.RockHeavy, slabs[i].position, 0.85f, Random.Range(0.62f, 0.72f));
     }
 
     private void DrawRopes()
