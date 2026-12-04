@@ -18,6 +18,8 @@ public class TractionBridgeTest : MonoBehaviour
 
     // 판자·콘크리트 판의 레이어(이름 없는 사용자 레이어). 서로는 부딪히지 않게 해서 떨어질 때 옆 판에 걸리지 않게 한다.
     private const int PieceLayer = 11;
+    // 추가 생성(21일차): 출렁다리 판자 오브젝트 이름 — 바이크 소리(TractionBikeContactAudio)가 바퀴가 판자 위인지 이 이름으로 가린다.
+    public const string PlankName = "Plank";
 
     [Header("길(m)")]
     [SerializeField] private Vector2 startXZ = new Vector2(-150f, 45f);
@@ -279,7 +281,8 @@ public class TractionBridgeTest : MonoBehaviour
             // 윗면이 처진 선에 오도록 두께 절반만큼 내린다. 틈으로 바퀴가 빠지지 않게 길이는 거의 꽉 채운다.
             const float thickness = 0.1f;
             Vector3 center = (a + b) * 0.5f - rotation * Vector3.up * (thickness * 0.5f);
-            GameObject go = MakeBox("Plank", root, center, rotation, new Vector3(plankWidth, thickness, Vector3.Distance(a, b) * 0.99f), plankMaterial);
+            // 수정(21일차): 이름을 상수 PlankName으로(소리 쪽이 같은 이름을 읽는다).
+            GameObject go = MakeBox(PlankName, root, center, rotation, new Vector3(plankWidth, thickness, Vector3.Distance(a, b) * 0.99f), plankMaterial);
             go.layer = PieceLayer;
             Collider collider = go.GetComponent<Collider>();
             collider.excludeLayers = 1 << PieceLayer;

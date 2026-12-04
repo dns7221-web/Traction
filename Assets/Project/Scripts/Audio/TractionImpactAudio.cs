@@ -14,13 +14,16 @@ using UnityEngine.Pool;
 public class TractionImpactAudio : MonoBehaviour
 {
     // 수정(20일차): 물체 돌파 물체(드럼통·나무 상자·통나무) 추가.
-    public enum Kind { RockHeavy, RockLight, Barrel, Crate, Log }
+    // 수정(21일차): 바이크가 닿는 소리 — 착지 쿵(Land), 출렁다리 판자 덜컥(BridgeKnock)·삐걱(BridgeCreak) 추가(TractionBikeContactAudio가 튼다).
+    public enum Kind { RockHeavy, RockLight, Barrel, Crate, Log, Land, BridgeKnock, BridgeCreak }
 
     private const int MaxVoices = 12;
-    private static readonly string[] Folders = { "Sfx/RockHeavy", "Sfx/RockLight", "Sfx/Barrel", "Sfx/Crate", "Sfx/Log" };
+    private static readonly string[] Folders = { "Sfx/RockHeavy", "Sfx/RockLight", "Sfx/Barrel", "Sfx/Crate", "Sfx/Log",
+                                                 "Sfx/Land", "Sfx/BridgeKnock", "Sfx/BridgeCreak" };
     // 종류별 소리가 들리는 거리: 이 안에서는 최대 크기, 밖으로 멀어질수록 거리에 반비례해 작아진다(Logarithmic).
     // 수정(20일차): 잘 안 들렸다(사용자) — 6·3 m → 15·8 m.
-    private static readonly float[] MinDistances = { 15f, 8f, 12f, 10f, 12f };
+    // 수정(21일차): 착지 15 m, 다리 덜컥·삐걱 10 m 추가(카메라가 바이크 뒤 몇 m라 바이크 소리는 거의 최대 크기로 들린다).
+    private static readonly float[] MinDistances = { 15f, 8f, 12f, 10f, 12f, 15f, 10f, 10f };
     // 추가 생성(20일차): 듣는 쪽에서 이보다 작게 들릴 소리는 틀지 않는다(멀리 산사태 뒤쪽에서 튀는 바위가 음 자리만 차지했다).
     private const float MinHeard = 0.03f;
 
@@ -31,7 +34,8 @@ public class TractionImpactAudio : MonoBehaviour
     public static int ActiveVoices => instance != null ? instance.playing.Count : 0;
 
     private readonly List<AudioClip[]> clips = new List<AudioClip[]>();
-    private readonly int[] lastClip = { -1, -1, -1, -1, -1 };
+    // 수정(21일차): 종류가 늘 때마다 손으로 맞추지 않게 Folders 길이로 만든다(모두 -1 = 아직 안 씀).
+    private readonly int[] lastClip = CreateLastClip();
     private readonly List<AudioSource> playing = new List<AudioSource>();
     // 추가 생성(20일차): playing과 같은 순서로, 틀 때 어림한 "듣는 쪽에서의 크기". 음이 꽉 차면 가장 작은 것을 끊고 새 소리를 튼다.
     private readonly List<float> heardLevels = new List<float>();
@@ -43,6 +47,21 @@ public class TractionImpactAudio : MonoBehaviour
     {
         if (instance != null) return;
         instance = new GameObject("ImpactAudio").AddComponent<TractionImpactAudio>();
+
+        // 추가 생성(21일차): 바이크 몸이 닿는 소리(착지·벽 긁힘·출렁다리)도 같은 조건(직접 타는 판)에서만 붙인다.
+        //   씬에 미리 붙여 두지 않는 이유: 씬을 바꾸면 사용자 변경과 섞여 커밋을 골라야 하고, 자동 시험은 조용해야 한다.
+        foreach (TractionBikeController bike in FindObjectsByType<TractionBikeController>(FindObjectsSortMode.None))
+        {
+            if (bike.GetComponent<TractionBikeContactAudio>() == null) bike.gameObject.AddComponent<TractionBikeContactAudio>();
+        }
+    }
+
+    // 추가 생성(21일차): lastClip 초기값 — 종류 수만큼 -1.
+    private static int[] CreateLastClip()
+    {
+        int[] last = new int[Folders.Length];
+        for (int i = 0; i < last.Length; i++) last[i] = -1;
+        return last;
     }
 
     // 충돌 자리에서 소리를 한 번 낸다. strength 0~1(충돌 세기), pitch는 크기(큰 바위는 낮게)와 흔들림을 곱한 값.
