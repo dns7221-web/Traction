@@ -37,6 +37,17 @@ public class TractionBikeController : MonoBehaviour
     // figure the map was sized against on day 1.
     [SerializeField] private float maxSpeed = 30f;
 
+    // 추가 생성(21일차): 트랙션 컨트롤 — 뒷바퀴로 보내는 토크를 "지금 그 바퀴가 미끄러지지 않고 낼 수 있는 최대 힘 × 반지름"으로 자른다.
+    //   왜: 900 N·m ÷ 반지름 0.27 m ≈ 3,300 N인데 뒷바퀴 그립은 μ 2.0 × 하중(약 1,100~1,400 N) ≈ 2,200~2,800 N이라, 풀 스로틀이면
+    //   가속 내내 앞뒤 미끄럼이 마찰 곡선 꼭대기(extremumSlip)를 넘어 헛돌았다(타이어 끼익·스키드 자국이 가속마다 생김, 사용자 녹음으로 확인).
+    //   꼭대기를 넘으면 힘이 asymptoteValue(0.5배)까지 떨어져 가속도 손해다. 실제 바이크의 트랙션 컨트롤처럼 꼭대기 바로 아래에 붙여 쓴다.
+    //   최대 힘 = 바퀴 하중(WheelHit.force) × 마찰 stiffness × extremumValue. stiffness는 노면 그립(TractionSurfaceGrip)이 흙길에서 낮추므로
+    //   지금 값을 그대로 읽으면 노면마다 맞는 상한이 된다.
+    [Header("Traction Control")]
+    [SerializeField] private bool tractionControl = true;
+    // 꼭대기의 몇 배까지 쓸지. 1에 붙이면 하중이 순간 줄 때(요철) 넘어가므로 조금 남긴다.
+    [SerializeField, Range(0.5f, 1f)] private float tractionMargin = 0.9f;
+
     [Header("Parking")]
     // A WheelCollider with neither motor nor brake torque free-wheels. The terrain here is
     // generated from noise and so is never truly flat, which means a bike left alone rolls off down
@@ -442,11 +453,43 @@ public class TractionBikeController : MonoBehaviour
         return Mathf.Min(maxSteerAngle, Mathf.Atan(tanSteer) * Mathf.Rad2Deg);
     }
 
+    // 추가 생성(21일차): 트랙션 컨트롤이 이번 스텝에 토크를 잘랐는지(소리 녹음기·화면 표시가 읽는다).
+    public bool TractionLimiting { get; private set; }
+    // 마지막으로 땅에 닿아 있을 때 잰 토크 상한. 뒷바퀴가 뜬 동안은 이 값을 그대로 쓴다(뜬 순간 상한이 0이 되면 착지 때 바퀴가 느려 끌린다).
+    private float tractionTorqueCap = float.PositiveInfinity;
+
+    // 추가 생성(21일차): 뒷바퀴가 미끄러지지 않고 낼 수 있는 최대 토크 × 여유(tractionMargin).
+    //   유니티 WheelCollider의 앞뒤 마찰 힘 = 마찰 곡선 값 × stiffness × 바퀴 하중이고, 곡선 값의 꼭대기가 extremumValue다.
+    //   토크가 꼭대기 힘 × 반지름보다 작으면 미끄럼이 꼭대기(extremumSlip) 안쪽에서 멈춰 힘이 그대로 땅에 전해진다.
+    //   미끄럼을 재서 줄이는 방식(되먹임)은 한 박자 늦게 반응해 넘었다 돌아오기를 반복하므로, 하중으로 미리 자르는 쪽을 골랐다.
+    private float TractionTorqueLimit()
+    {
+        if (rearWheel.GetGroundHit(out WheelHit hit))
+        {
+            WheelFrictionCurve forward = rearWheel.forwardFriction;
+            float peakForce = hit.force * forward.stiffness * forward.extremumValue;
+            tractionTorqueCap = peakForce * rearWheel.radius * tractionMargin;
+        }
+        return tractionTorqueCap;
+    }
+
     private void ApplyDrive(float throttle, float brake)
     {
         float speed = ForwardSpeed;
         bool overSpeed = Mathf.Abs(speed) >= maxSpeed;
-        rearWheel.motorTorque = overSpeed ? 0f : throttle * motorTorque;
+        // 수정(21일차): 트랙션 컨트롤 상한을 건다(앞으로 미는 토크만 — 후진·엔진 브레이크는 그대로).
+        float torque = overSpeed ? 0f : throttle * motorTorque;
+        TractionLimiting = false;
+        if (tractionControl && torque > 0f)
+        {
+            float limit = TractionTorqueLimit();
+            if (torque > limit)
+            {
+                torque = limit;
+                TractionLimiting = true;
+            }
+        }
+        rearWheel.motorTorque = torque;
 
         if (brake > 0f)
         {
