@@ -359,6 +359,12 @@ public class TractionDownhillRun : MonoBehaviour
         }
     }
 
+    // 추가 생성(21일차): 흙길 그림 — ComfyUI(SDXL + 둘레 패딩 노드 TractionSeamless)로 뽑은 이음매 없는 흙 그림(사용자가 고른 dirt_f_00002:
+    //   고운 흙에 짙은 얼룩, 잔돌 드문드문)과 그 밝기에서 큰 얼룩을 뺀 결로 계산한 노멀 맵(평균 기울기 8°).
+    //   색은 지형 흙 그림(T_Dirt) 평균에 채널별로 맞춰 구웠다 — 화면에서 예전 흙길·지형 흙과 같은 색이라 아스팔트와의 구분도 그대로다.
+    private const float DirtMeters = 4f;   // 흙 그림 한 장 넓이(m)
+    private static Texture2D dirtMap, dirtNormal;
+
     // 추가 생성(20일차): 길 조각을 흙길로. 그립은 TractionSurfacePatch가 정한다(실제 μ 약 0.86, 아스팔트는 2.0 그대로).
     private void Dirt(GameObject road)
     {
@@ -369,10 +375,27 @@ public class TractionDownhillRun : MonoBehaviour
         road.AddComponent<TractionSurfacePatch>();
         Material dirt = new Material(material);
         dirt.SetFloat("_Smoothness", 0f);
+        if (dirtMap == null) dirtMap = Resources.Load<Texture2D>("Dirt");
+        if (dirtNormal == null) dirtNormal = Resources.Load<Texture2D>("Dirt_Normal");
         // 수정(20일차): 색만 칠하면 갈색 아스팔트처럼 보여서(사용자 확인) 지형의 흙 레이어 텍스처를 입힌다.
         // 길 메시에는 UV가 없어서 위에서 내려다본 좌표(x, z)를 타일 크기로 나눠 붙인다(TractionSurfaceZone과 같은 방식).
-        TerrainLayer layer = TractionSurfaceZone.FindLayer("Dirt");
-        if (layer != null && layer.diffuseTexture != null)
+        // 수정(21일차): 흙길 그림이 있으면 그것을 쓰고, 지형 흙 레이어는 그림을 못 찾았을 때만.
+        TerrainLayer layer = dirtMap == null ? TractionSurfaceZone.FindLayer("Dirt") : null;
+        if (dirtMap != null)
+        {
+            // Road()가 이미 월드 X·Z ÷ TractionAsphalt.TileMeters UV와 접선(노멀 맵용)을 넣어 두었다 — 그 UV에 배율만 건다.
+            //   URP Lit은 노멀 맵도 기본 그림과 같은 배율(_BaseMap_ST)을 쓴다.
+            dirt.SetColor("_BaseColor", Color.white);
+            dirt.SetTexture("_BaseMap", dirtMap);
+            dirt.SetTextureScale("_BaseMap", Vector2.one * (TractionAsphalt.TileMeters / DirtMeters));
+            if (dirtNormal != null)
+            {
+                dirt.SetTexture("_BumpMap", dirtNormal);
+                dirt.SetFloat("_BumpScale", 1f);
+                dirt.EnableKeyword("_NORMALMAP");
+            }
+        }
+        else if (layer != null && layer.diffuseTexture != null)
         {
             Vector2 tile = layer.tileSize.x > 0.01f && layer.tileSize.y > 0.01f ? layer.tileSize : new Vector2(4f, 4f);
             Mesh mesh = road.GetComponent<MeshFilter>().sharedMesh;
