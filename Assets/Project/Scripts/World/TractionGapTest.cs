@@ -253,6 +253,9 @@ public class TractionGapTest : MonoBehaviour
         int columns = profile.Count;
 
         List<Vector3> vertices = new List<Vector3>(points.Count * columns);
+        // 추가 생성(21일차): 콘크리트 그림용 UV(m) — 단면을 따라 잰 거리 × 길을 따라 잰 거리. 휘어 올라가는 곡면·벽에서도
+        //   그림이 면을 따라 늘어남 없이 깔린다(위에서 내려다본 투영이면 벽에서는 세로로 길게 늘어난다).
+        List<Vector2> uvs = new List<Vector2>(points.Count * columns);
         for (int i = 0; i < points.Count; i++)
         {
             Vector3 right = RightOf(tangents[i]);
@@ -260,6 +263,7 @@ public class TractionGapTest : MonoBehaviour
             {
                 Vector2 p = ProfileAt(profile[j]);
                 vertices.Add(points[i] + right * p.x + Vector3.up * p.y);
+                uvs.Add(new Vector2(profile[j], i * Step));
             }
         }
 
@@ -286,23 +290,26 @@ public class TractionGapTest : MonoBehaviour
 
         Mesh mesh = new Mesh { name = "GapTest", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
         mesh.SetVertices(vertices);
+        mesh.SetUVs(0, uvs);
         mesh.subMeshCount = parts.Length;
         for (int i = 0; i < parts.Length; i++) mesh.SetTriangles(parts[i], i);
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents();   // 노멀 맵용 접선(UV를 넣은 뒤)
         mesh.RecalculateBounds();
 
         Terrain terrain = Terrain.activeTerrain;
         if (terrain != null) gameObject.layer = terrain.gameObject.layer;
         gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
         gameObject.AddComponent<MeshCollider>().sharedMesh = mesh;
+        // 수정(21일차): 바닥·곡면·벽 모두 콘크리트(콘크리트 수로처럼 한 재질로 이어지게). 바닥만 조금 어둡게 해 곡면이 시작되는 곳이 보이게 한다.
+        //   그림을 못 찾으면 예전 단색(회색·갈색·황토).
         Color[] colors = { new Color(0.34f, 0.34f, 0.36f), new Color(0.47f, 0.40f, 0.32f), new Color(0.58f, 0.43f, 0.30f) };
+        Color[] tints = { new Color(0.86f, 0.86f, 0.86f), Color.white, Color.white };
         Material[] materials = new Material[colors.Length];
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
         for (int i = 0; i < colors.Length; i++)
         {
-            materials[i] = new Material(shader) { name = "GapTest" };
-            materials[i].SetColor("_BaseColor", colors[i]);
-            materials[i].SetFloat("_Smoothness", 0.05f);
+            materials[i] = TractionConcrete.Make(tints[i], colors[i]);
+            materials[i].name = "GapTest";
         }
         gameObject.AddComponent<MeshRenderer>().sharedMaterials = materials;
 
@@ -317,6 +324,7 @@ public class TractionGapTest : MonoBehaviour
             pillar.transform.SetPositionAndRotation(points[i] + Vector3.down * (height * 0.5f + 1.2f), Quaternion.LookRotation(tangents[i]));
             pillar.transform.localScale = new Vector3(floorHalfWidth * 1.2f, height + 2f, 1.2f);
             pillar.GetComponent<MeshRenderer>().sharedMaterial = materials[1];
+            TractionConcrete.BoxUV(pillar); // 추가 생성(21일차): 기둥 크기에 맞춘 UV(늘어나지 않게)
         }
     }
 
