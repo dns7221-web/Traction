@@ -62,6 +62,9 @@ public class TractionDownhillRun : MonoBehaviour
     private TractionBikeBalance balance;
     private Rigidbody body;
     private Material material;
+    // 추가 생성(21일차, 셋째): 아스팔트 그림은 길 면에만. 전에는 material에 바로 입혀서, material을 복사하는 흙길·제동 표지판까지
+    //   아스팔트 그림·노멀이 따라갔다(흰 표지판이 짙은 아스팔트 무늬가 됨). 상자 UV인 기둥에도 무늬가 늘어져 보였다.
+    private Material asphalt;
     private GUIStyle style;
 
     private readonly List<Section> sections = new List<Section>();
@@ -165,7 +168,9 @@ public class TractionDownhillRun : MonoBehaviour
         // 수정(20일차): 회갈색이면 흙길과 구분이 안 돼서 짙은 아스팔트 회색으로.
         material.SetColor("_BaseColor", new Color(0.20f, 0.20f, 0.22f));
         material.SetFloat("_Smoothness", 0.05f);
-        TractionAsphalt.Apply(material); // 추가 생성(21일차): ComfyUI로 만든 아스팔트 그림·노멀 맵(그림이 없으면 위 단색 그대로)
+        // 추가 생성(21일차): 아스팔트 그림(그림이 없으면 위 단색 그대로). 수정(셋째): 복사본에만 — material은 단색으로 남긴다.
+        asphalt = new Material(material);
+        TractionAsphalt.Apply(asphalt);
 
         // 1) 물체 돌파와 시소
         Vector3 at = top, forward = Vector3.right;
@@ -310,12 +315,14 @@ public class TractionDownhillRun : MonoBehaviour
         int count = Mathf.CeilToInt(length) + 1;
         List<Vector3> vertices = new List<Vector3>();
         List<int> triangles = new List<int>();
+        List<Vector3> centers = new List<Vector3>(), sides = new List<Vector3>(); // 추가 생성(21일차, 셋째): 차선용 길 점·옆 방향
         for (int i = 0; i < count; i++)
         {
             float u = i / (count - 1f);
             Vector3 p = RoadPoint(from, forward, right, length, drop, offset, u, out Vector3 along, portion);
             Vector3 side = Vector3.Cross(Vector3.up, along);
             if (i % 2 == 0) path.Add(p);
+            centers.Add(p); sides.Add(side); // 추가 생성(21일차, 셋째)
             float half = (wide > 0f ? wide : roadWidth) * 0.5f;
             vertices.Add(p - side * half);
             vertices.Add(p + side * half);
@@ -338,7 +345,8 @@ public class TractionDownhillRun : MonoBehaviour
         if (terrain != null) go.layer = terrain.gameObject.layer;
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         go.AddComponent<MeshCollider>().sharedMesh = mesh;
-        go.AddComponent<MeshRenderer>().sharedMaterial = material;
+        go.AddComponent<MeshRenderer>().sharedMaterial = asphalt; // 수정(셋째): 길 면만 아스팔트 그림
+        TractionAsphalt.Markings(go.transform, centers, sides, (wide > 0f ? wide : roadWidth) * 0.5f); // 추가 생성(21일차, 셋째): 차선
         for (float d = 8f; d < length; d += 22f)
         {
             GameObject pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -355,6 +363,9 @@ public class TractionDownhillRun : MonoBehaviour
     private void Dirt(GameObject road)
     {
         road.name = "DirtRoad";
+        // 추가 생성(21일차, 셋째): 흙길에는 차선이 없다 — Road()가 붙인 차선 띠를 뗀다.
+        Transform markings = road.transform.Find("RoadMarkings");
+        if (markings != null) Destroy(markings.gameObject);
         road.AddComponent<TractionSurfacePatch>();
         Material dirt = new Material(material);
         dirt.SetFloat("_Smoothness", 0f);
