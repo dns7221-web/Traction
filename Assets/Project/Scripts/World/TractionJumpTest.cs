@@ -202,6 +202,7 @@ public class TractionJumpTest : MonoBehaviour
         mesh.SetVertices(vertices);
         mesh.SetTriangles(triangles, 0);
         mesh.RecalculateNormals();
+        TractionAsphalt.PlanarUV(mesh, transform); // 추가 생성(21일차): 아스팔트 그림용 UV
         mesh.RecalculateBounds();
         Terrain terrain = Terrain.activeTerrain;
         if (terrain != null) gameObject.layer = terrain.gameObject.layer;
@@ -211,6 +212,7 @@ public class TractionJumpTest : MonoBehaviour
         // 수정(20일차): 바로 앞 흙길(황토색)과 구분되게 다운힐 길과 같은 짙은 아스팔트 회색으로.
         material.SetColor("_BaseColor", new Color(0.20f, 0.20f, 0.22f));
         material.SetFloat("_Smoothness", 0.05f);
+        TractionAsphalt.Apply(material); // 추가 생성(21일차): 다운힐 길과 같은 아스팔트 그림
         gameObject.AddComponent<MeshRenderer>().sharedMaterial = material;
 
         for (float x = -runUp + 6f; x < last; x += 18f)

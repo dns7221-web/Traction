@@ -165,6 +165,7 @@ public class TractionDownhillRun : MonoBehaviour
         // 수정(20일차): 회갈색이면 흙길과 구분이 안 돼서 짙은 아스팔트 회색으로.
         material.SetColor("_BaseColor", new Color(0.20f, 0.20f, 0.22f));
         material.SetFloat("_Smoothness", 0.05f);
+        TractionAsphalt.Apply(material); // 추가 생성(21일차): ComfyUI로 만든 아스팔트 그림·노멀 맵(그림이 없으면 위 단색 그대로)
 
         // 1) 물체 돌파와 시소
         Vector3 at = top, forward = Vector3.right;
@@ -327,6 +328,7 @@ public class TractionDownhillRun : MonoBehaviour
         mesh.SetVertices(vertices);
         mesh.SetTriangles(triangles, 0);
         mesh.RecalculateNormals();
+        TractionAsphalt.PlanarUV(mesh, transform); // 추가 생성(21일차): 아스팔트 그림용 UV(길 오브젝트는 이 오브젝트 아래 원점에 놓인다)
         mesh.RecalculateBounds();
 
         GameObject go = new GameObject("Road");
