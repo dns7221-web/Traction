@@ -161,13 +161,20 @@ public class TractionBridgeTest : MonoBehaviour
         balance = bike.GetComponent<TractionBikeBalance>();
         body = bike.GetComponent<Rigidbody>();
 
+        // 수정(21일차): 길 발판(출렁다리 앞·사이 섬·무너지는 길 뒤)은 다운힐 길과 같은 아스팔트 그림 — 길에서 그대로 이어져 보이게
+        //   (못 찾으면 예전 회색). UV는 MakeBox에서 상자 크기(m)로 넣으므로 아스팔트 배율도 1 m 기준으로.
         roadMaterial = MakeMaterial(new Color(0.34f, 0.34f, 0.36f));
+        TractionAsphalt.Apply(roadMaterial, 1f);
         // 수정(21일차): 다리 판자는 낡은 나뭇결 그림(plank_b_00001, 색은 예전 갈색에 맞춤, 못 찾으면 예전 단색) — 1 m에 한 장.
         //   UV는 판자를 만들 때 TractionTexture.BoxUV로(판자는 x로 길어 결이 판자 길이를 따라간다, 판자마다 무늬를 민다).
-        plankMaterial = TractionTexture.Make("Wood_Plank", new Color(0.55f, 0.40f, 0.26f), Vector2.one, 0.05f);
+        plankMaterial = TractionTexture.Make("Wood_Plank", TractionTexture.WoodPlankColor, Vector2.one, 0.05f);
         // 수정(21일차): 무너지는 판·기둥은 콘크리트 그림(못 찾으면 예전 회색). UV는 MakeBox에서 상자 크기에 맞춘다.
         slabMaterial = TractionConcrete.Make(Color.white, new Color(0.52f, 0.51f, 0.49f));
-        ropeMaterial = MakeMaterial(new Color(0.35f, 0.28f, 0.2f));
+        // 수정(21일차): 밧줄은 세 가닥 꼰 그림(Rope — 그림 모델은 밧줄 전체·매듭을 그려서 코드로 만듦: 가닥 사이 홈·섬유 줄·둥근 단면 음영,
+        //   평균은 예전 단색). 그림 가로 한 장 = 꼬임 한 바퀴 0.21 m(지름 7 cm의 약 3배). 밧줄 LineRenderer를 Tile로 두면 u가 길이(m)라
+        //   재질 배율 1/0.21로 한 장 길이를 정한다. 못 찾으면 예전 단색.
+        const float ropeLay = 0.21f;
+        ropeMaterial = TractionTexture.Make("Rope", new Color(0.35f, 0.28f, 0.2f), new Vector2(1f / ropeLay, 1f), 0.05f);
 
         forward = embedded ? embedForward : Vector3.right;
         right = Vector3.Cross(Vector3.up, forward);
@@ -238,7 +245,8 @@ public class TractionBridgeTest : MonoBehaviour
         go.transform.SetPositionAndRotation(center, rotation);
         go.transform.localScale = size;
         go.GetComponent<MeshRenderer>().sharedMaterial = material;
-        if (material == slabMaterial) TractionTexture.BoxUV(go); // 추가 생성(21일차): 콘크리트 그림이 판·기둥 크기에 맞게(늘어나지 않게)
+        // 추가 생성(21일차): 콘크리트·아스팔트 그림이 판·기둥·길 발판 크기에 맞게(늘어나지 않게)
+        if (material == slabMaterial || material == roadMaterial) TractionTexture.BoxUV(go);
         return go;
     }
 
@@ -314,6 +322,8 @@ public class TractionBridgeTest : MonoBehaviour
             rope.transform.SetParent(root, false);
             rope.sharedMaterial = ropeMaterial;
             rope.startWidth = rope.endWidth = 0.07f;
+            rope.textureMode = LineTextureMode.Tile;   // 추가 생성(21일차): 그림이 길이(m)마다 반복(늘어나지 않게)
+            rope.generateLightingData = true;          // 추가 생성(21일차): Lit 재질용 법선(카메라를 보는 띠)
             ropes[k] = rope;
         }
     }

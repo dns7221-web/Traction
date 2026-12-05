@@ -30,6 +30,20 @@ public static class TractionTexture
         return material;
     }
 
+    // 추가 생성(21일차): 다리 판자 그림(Wood_Plank)을 구운 색 — 판자 그림을 다른 색 나무(시소 받침대 등)에 다시 쓸 때 Tint의 baked로.
+    public static readonly Color WoodPlankColor = new Color(0.55f, 0.40f, 0.26f);
+
+    // 추가 생성(21일차): 그림 하나를 다른 색 물체에 다시 쓴다. 그림은 baked 색 평균으로 구워 두었으니, 화면에서 look 색이 나오도록
+    //   그림에 곱할 색을 선형 비율로 구해 _BaseColor에 넣는다(URP Lit은 _BaseColor × 그림, 선형 공간에서 곱한다).
+    //   그림을 못 찾은 재질(예전 단색 그대로)은 건드리지 않는다. 어둡게 쓰는 용도(look이 baked보다 밝으면 곱할 색이 1을 넘는다).
+    public static void Tint(Material material, Color look, Color baked)
+    {
+        if (material.GetTexture("_BaseMap") == null) return;
+        Color a = look.linear, b = baked.linear;
+        material.SetColor("_BaseColor", new Color(Mathf.LinearToGammaSpace(a.r / b.r), Mathf.LinearToGammaSpace(a.g / b.g),
+                                                  Mathf.LinearToGammaSpace(a.b / b.b)));
+    }
+
     // 유니티 기본 Cube(한 변 1 m, 면마다 정점 4개)의 UV를 면 크기(m)로 다시 넣는다. 기본 Cube의 UV는 면마다 0~1이라
     //   길쭉한 판·기둥에 그림이 늘어나 보인다. 공유 메시는 건드리지 않고 복사본을 쓴다(노멀 맵용 접선도 다시 계산).
     //   UV는 미터 단위라 재질 배율(1 / 그림 한 장 넓이)로 그림 크기를 정한다.
@@ -48,13 +62,15 @@ public static class TractionTexture
             Vector3[] vertices = mesh.vertices;
             Vector3[] normals = mesh.normals;
             Vector2[] uvs = new Vector2[vertices.Length];
+            // 수정(21일차): 윗면·아랫면의 가로(u)를 상자의 긴 수평 축으로 — 시소 판자는 z로 길어서 x로 고정해 두면 결이 판을 가로질렀다.
+            bool alongZ = size.z > size.x;
             for (int i = 0; i < vertices.Length; i++)
             {
                 Vector3 p = Vector3.Scale(vertices[i], size);   // 상자 가운데 기준 실제 위치(m)
                 Vector3 n = normals[i];
-                // 면의 법선 축을 뺀 나머지 두 축(m)이 그 면의 UV. 가로(u)는 늘 x 또는 z — 판자처럼 x로 긴 상자는 결이 길이를 따라간다.
+                // 면의 법선 축을 뺀 나머지 두 축(m)이 그 면의 UV. 가로(u)는 늘 x 또는 z — 판자처럼 긴 상자는 결이 길이를 따라간다.
                 if (Mathf.Abs(n.x) > 0.5f) uvs[i] = new Vector2(p.z, p.y);
-                else if (Mathf.Abs(n.y) > 0.5f) uvs[i] = new Vector2(p.x, p.z);
+                else if (Mathf.Abs(n.y) > 0.5f) uvs[i] = alongZ ? new Vector2(p.z, p.x) : new Vector2(p.x, p.z);
                 else uvs[i] = new Vector2(p.x, p.y);
                 uvs[i] += shift;
             }

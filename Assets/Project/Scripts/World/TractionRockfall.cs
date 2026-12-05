@@ -100,9 +100,7 @@ public class TractionRockfall : MonoBehaviour
         body = bike.GetComponent<Rigidbody>();
 
         Collider[] bikeColliders = bike.GetComponentsInChildren<Collider>();
-        rockMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        rockMaterial.SetColor("_BaseColor", new Color(0.42f, 0.35f, 0.29f));
-        rockMaterial.SetFloat("_Smoothness", 0.05f);
+        rockMaterial = TractionRockslide.RockMaterial(TractionRockslide.RockBakedColor); // 수정(21일차): 단색 → 바위 그림(그림 색 그대로)
         markTexture = TractionSlipEffects.CreateSoftCircle(64);
         markSprite = Sprite.Create(markTexture, new Rect(0f, 0f, 64f, 64f), Vector2.one * 0.5f, 64f);
         GameObject source = GameObject.CreatePrimitive(PrimitiveType.Sphere);

@@ -27,7 +27,8 @@ public static class TractionAsphalt
     private static Texture2D baseMap, detailMap, normalMap;
 
     // 재질에 아스팔트 큰 얼룩(기본 그림)·고운 입자(디테일 그림·노멀)를 넣는다. 그림을 못 찾으면 예전 단색 그대로 둔다.
-    public static void Apply(Material material)
+    // uvMeters = 메시 UV 1이 몇 m인가. 길 띠(PlanarUV)는 TileMeters, 추가 생성(21일차): TractionTexture.BoxUV 상자(출렁다리 길 발판)는 1.
+    public static void Apply(Material material, float uvMeters = TileMeters)
     {
         if (baseMap == null) baseMap = Resources.Load<Texture2D>("Asphalt");
         if (detailMap == null) detailMap = Resources.Load<Texture2D>("Asphalt_Detail");
@@ -35,7 +36,7 @@ public static class TractionAsphalt
         if (baseMap == null) return;
         material.SetColor("_BaseColor", Color.white);
         material.SetTexture("_BaseMap", baseMap);
-        material.SetTextureScale("_BaseMap", Vector2.one * (TileMeters / MacroMeters));
+        material.SetTextureScale("_BaseMap", Vector2.one * (uvMeters / MacroMeters));
         if (detailMap == null) return;
         // 디테일 UV = 기본 그림 UV × 이 배율(URP Lit) → 20 m ÷ 2 m.
         material.SetTexture("_DetailAlbedoMap", detailMap);

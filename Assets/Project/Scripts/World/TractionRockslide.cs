@@ -182,9 +182,7 @@ public class TractionRockslide : MonoBehaviour
 
     private void BuildRocks()
     {
-        rockMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        rockMaterial.SetColor("_BaseColor", new Color(0.36f, 0.31f, 0.27f));
-        rockMaterial.SetFloat("_Smoothness", 0.05f);
+        rockMaterial = RockMaterial(new Color(0.36f, 0.31f, 0.27f)); // 수정(21일차): 단색 → 바위 그림(낙석보다 어둡게)
         Collider[] bikeColliders = bike.GetComponentsInChildren<Collider>();
 
         GameObject source = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -222,6 +220,25 @@ public class TractionRockslide : MonoBehaviour
         }
     }
 
+    // 추가 생성(21일차): 바위 그림 재질 — 산사태·낙석이 같이 쓴다. 그림(Rock, 사용자가 고른 rock_c_00002: 겹겹이 들뜬 층과 비늘 결)은
+    //   예전 낙석 단색(RockBakedColor) 평균에 맞춰 구웠고, 다른 색이 필요하면(산사태 바위는 더 어둡다) 그림에 곱할 색을 선형 비율로 구한다.
+    //   UV는 Lumpy가 바위 지름 1에 그림 한 장으로 넣으므로 배율 1. 그림을 못 찾으면 예전 단색.
+    public static readonly Color RockBakedColor = new Color(0.42f, 0.35f, 0.29f);
+
+    public static Material RockMaterial(Color look)
+    {
+        Material material = TractionTexture.Make("Rock", look, Vector2.one, 0.05f);
+        TractionTexture.Tint(material, look, RockBakedColor);
+        return material;
+    }
+
+    // 기본 Sphere를 펄린 잡음으로 울퉁불퉁하게 만든 바위 메시(새 메시).
+    // 수정(21일차): 그림을 입히며 UV를 다시 편다. 기본 Sphere의 UV는 지구본처럼 감겨 위아래 끝(극)에서 그림이 한 점으로 모이고
+    //   울퉁불퉁하게 늘인 곳은 그림도 늘어난다. 그래서 삼각형마다 면이 가장 많이 향한 축(±x·±y·±z)을 골라 나머지 두 축 좌표를
+    //   UV로 넣는다(상자에 여섯 방향에서 그림을 비추는 것과 같다). 한 정점을 축이 다른 삼각형이 같이 쓰면 그 축 수만큼 정점을
+    //   나누고, 법선은 나누기 전(이어진 메시)에 계산해 둔 것을 그대로 써서 음영은 예전처럼 매끈하다. 축이 바뀌는 경계에서 무늬가
+    //   끊기지만 거친 바위 결이라 극에 모이는 것보다 덜 보인다. UV 1 = 메시 1(바위 지름) — 크기가 달라도 그림 한 장이 바위를 감싼다.
+    //   seed로 축마다 무늬를 밀어, 같은 그림이 바위마다 같은 자리에 오지 않게 한다.
     public static Mesh Lumpy(Mesh round, float seed)
     {
         Mesh mesh = Instantiate(round);
@@ -234,6 +251,47 @@ public class TractionRockslide : MonoBehaviour
         }
         mesh.vertices = vertices;
         mesh.RecalculateNormals();
+        Vector3[] normals = mesh.normals;
+        int[] triangles = mesh.triangles;
+
+        var split = new Dictionary<int, int>();   // (원래 정점 × 6 + 축) → 새 정점
+        var newVertices = new List<Vector3>(vertices.Length * 2);
+        var newNormals = new List<Vector3>(vertices.Length * 2);
+        var newUVs = new List<Vector2>(vertices.Length * 2);
+        int[] newTriangles = new int[triangles.Length];
+        for (int t = 0; t < triangles.Length; t += 3)
+        {
+            Vector3 a = vertices[triangles[t]], b = vertices[triangles[t + 1]], c = vertices[triangles[t + 2]];
+            Vector3 face = Vector3.Cross(b - a, c - a);
+            Vector3 size = new Vector3(Mathf.Abs(face.x), Mathf.Abs(face.y), Mathf.Abs(face.z));
+            int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            float sign = face[axis] >= 0f ? 1f : -1f;
+            int side = axis * 2 + (sign > 0f ? 0 : 1);
+            Vector2 shift = new Vector2(seed * 0.37f + side * 0.29f, seed * 0.61f + side * 0.53f);
+            for (int k = 0; k < 3; k++)
+            {
+                int old = triangles[t + k];
+                int key = old * 6 + side;
+                if (!split.TryGetValue(key, out int index))
+                {
+                    Vector3 p = vertices[old];
+                    // 바깥에서 그 면을 볼 때 오른쪽이 u가 되게(왼손 좌표: 오른쪽 = Cross(위, 보는 방향)) — 반대쪽 면에서 그림이 거울처럼 뒤집히지 않는다.
+                    Vector2 uv = axis == 0 ? new Vector2(sign * p.z, p.y) : axis == 1 ? new Vector2(sign * p.x, p.z) : new Vector2(-sign * p.x, p.y);
+                    index = newVertices.Count;
+                    newVertices.Add(p);
+                    newNormals.Add(normals[old]);
+                    newUVs.Add(uv + shift);
+                    split[key] = index;
+                }
+                newTriangles[t + k] = index;
+            }
+        }
+        mesh.Clear();
+        mesh.SetVertices(newVertices);
+        mesh.SetNormals(newNormals);
+        mesh.SetUVs(0, newUVs);
+        mesh.SetTriangles(newTriangles, 0);
+        mesh.RecalculateTangents();   // 노멀 맵용
         mesh.RecalculateBounds();
         return mesh;
     }

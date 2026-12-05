@@ -145,8 +145,10 @@ public class TractionObstacleTest : MonoBehaviour
         barrelMaterial = TractionTexture.Make("Metal_Drum", new Color(0.75f, 0.28f, 0.18f), Vector2.one, 0.25f);
         crateMaterial = TractionTexture.Make("Wood_Crate", new Color(0.72f, 0.55f, 0.32f), Vector2.one);
         logMaterial = TractionTexture.Make("Wood_LogBark", new Color(0.42f, 0.30f, 0.20f), new Vector2(2f, 6.4f));
-        standMaterial = MakeMaterial(new Color(0.42f, 0.30f, 0.20f)); // 시소 받침대(상자 모양이라 껍질 배율이 안 맞음)는 예전 단색
-        plankMaterial = MakeMaterial(new Color(0.55f, 0.42f, 0.28f));
+        // 수정(21일차): 시소 판자·받침대도 다리 판자 그림(Wood_Plank, 1 m에 한 장)을 예전 단색에 맞춰 곱해서 — UV는 BuildSeesaw에서 BoxUV로.
+        standMaterial = TractionTexture.Make("Wood_Plank", new Color(0.42f, 0.30f, 0.20f), Vector2.one, 0.05f);
+        TractionTexture.Tint(standMaterial, new Color(0.42f, 0.30f, 0.20f), TractionTexture.WoodPlankColor);
+        plankMaterial = TractionTexture.Make("Wood_Plank", new Color(0.55f, 0.42f, 0.28f), Vector2.one, 0.05f); // 예전 색과 거의 같아 그대로
 
         Rebuild();
         if (embedded) { running = true; yield break; }
@@ -289,6 +291,7 @@ public class TractionObstacleTest : MonoBehaviour
         go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(forward, Vector3.up));
         go.transform.localScale = new Vector3(plankWidth, plankThickness, plankLength);
         go.GetComponent<MeshRenderer>().sharedMaterial = plankMaterial;
+        TractionTexture.BoxUV(go); // 추가 생성(21일차): 나뭇결이 판 길이(z)를 따라 1 m에 한 장
         // 앞에서 밀려온 통나무가 판과 바이크 사이에 끼어 고꾸라졌다(두 번째 시험 100 km/h). 판은 물체와 부딪히지 않는다.
         go.GetComponent<Collider>().excludeLayers = 1 << TractionDebrisImpact.DebrisLayer;
 
@@ -313,6 +316,7 @@ public class TractionObstacleTest : MonoBehaviour
         stand.transform.SetPositionAndRotation(center + Vector3.up * (pivotHeight * 0.45f), go.transform.rotation);
         stand.transform.localScale = new Vector3(plankWidth, pivotHeight * 0.9f, 0.3f);
         stand.GetComponent<MeshRenderer>().sharedMaterial = standMaterial;
+        TractionTexture.BoxUV(stand, 1); // 추가 생성(21일차): 판자와 다른 무늬 자리
     }
 
     // 추가 생성(20일차): 드럼통 부딪힘용 10각기둥 — 한 번 만들어 모든 드럼통이 같이 쓴다.
@@ -414,14 +418,6 @@ public class TractionObstacleTest : MonoBehaviour
                                       : name == "Log" ? TractionImpactAudio.Kind.Log : TractionImpactAudio.Kind.Crate;
         go.AddComponent<TractionImpactSound>().Set(kind, Random.Range(0.95f, 1.05f));
         return debris;
-    }
-
-    private static Material MakeMaterial(Color color)
-    {
-        Material material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        material.SetColor("_BaseColor", color);
-        material.SetFloat("_Smoothness", 0.1f);
-        return material;
     }
 
     private static float GroundHeight(Vector3 point)
