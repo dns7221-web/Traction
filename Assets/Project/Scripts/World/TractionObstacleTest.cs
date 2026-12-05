@@ -570,11 +570,8 @@ public class TractionObstacleTest : MonoBehaviour
         Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[Obstacle] " + line);
         message = line;
         messageUntil = Time.time + 3f;
-#if UNITY_EDITOR
-        string folder = Path.Combine(Application.dataPath, "..", "Logs");
-        Directory.CreateDirectory(folder);
-        File.AppendAllText(Path.Combine(folder, "ObstacleTest.txt"), $"{System.DateTime.Now:MM-dd HH:mm:ss} {line}\n");
-#endif
+        // 수정(21일차): 파일 쓰기도 메인 스레드 밖으로 — 드럼통·상자·통나무를 지날 때마다 E:(USB 외장 디스크)에 바로 쓰고 있었다.
+        TractionLogFile.Append("ObstacleTest.txt", line);
     }
 
     private void OnGUI()

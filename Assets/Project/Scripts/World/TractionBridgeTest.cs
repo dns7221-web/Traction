@@ -633,11 +633,7 @@ public class TractionBridgeTest : MonoBehaviour
         // 수정(20일차): 호출 기록(스택) 없이 남긴다 — 다운힐에 끼워 탈 때 물체 더미를 지나며 남기는 이 줄이 화면을 끊었다
         // (12-03 렉 미터: 그 판 첫 로그에서 스크립트 FixedUpdate 43~49 ms, 그 뒤로도 한 줄에 4~6 ms. 다운힐 Report와 같은 방식).
         Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "[Bridge] " + line);
-#if UNITY_EDITOR
-        string folder = Path.Combine(Application.dataPath, "..", "Logs");
-        Directory.CreateDirectory(folder);
-        File.AppendAllText(Path.Combine(folder, "BridgeTest.txt"), $"{System.DateTime.Now:MM-dd HH:mm:ss} {line}\n");
-#endif
+        TractionLogFile.Append("BridgeTest.txt", line); // 수정(21일차): 파일 쓰기는 메인 스레드 밖에서(E: 외장 디스크)
     }
 
     private void OnGUI()
