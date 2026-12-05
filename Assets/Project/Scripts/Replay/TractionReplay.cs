@@ -259,6 +259,9 @@ public class TractionReplay : MonoBehaviour
     // 다시 보기
     private Take playingTake;
     private bool playing;
+    // 수정(21일차): 다시 보기 시작 직후 F9로 끄지 못하게 막는 시간(초)과 그 끝 시각
+    private const float StopKeyGrace = 1.5f;
+    private float stopKeyReadyAt;
     private float clock, speed = 1f;
     private int cursor, cut;
     private int emitCursor, impulseCursor;   // 추가 생성(21일차, ④): 다음에 다시 낼 입자·흔들림 번호
@@ -543,7 +546,9 @@ public class TractionReplay : MonoBehaviour
         if (!keyboard.f9Key.wasPressedThisFrame) return;
         if (playing)
         {
-            StopPlayback();
+            // 수정(21일차): 시작하고 StopKeyGrace초 안에 들어온 F9는 버린다 — 12-05 Shift+F9 영상 두 번이 3초·0.7초 만에 F9(HandleKeys)로 끊겨
+            //   빈 파일·0.7초 파일만 남았다(사용자는 두 번째를 끈 줄 몰랐음). 두 번 눌림이든 키를 누른 채 입력이 다시 잡힌 것이든 시작 직후는 막는다.
+            if (Time.realtimeSinceStartup >= stopKeyReadyAt) StopPlayback();
             return;
         }
         // 피날레 도중에 누르면 거기까지 담고 바로 튼다. 골인 전이면 그 판은 버리고 앞서 골인한 판을 튼다(다시 보기 동작을 기록하지 않게).
@@ -566,6 +571,7 @@ public class TractionReplay : MonoBehaviour
         ResetEffects(take);
         shots = new TractionReplayShots(take, cut);
         playing = true;
+        stopKeyReadyAt = Time.realtimeSinceStartup + StopKeyGrace;   // 수정(21일차): 실제 시각 — 리코더가 고정 프레임으로 뽑아도 사람 손 기준
         clock = 0f;
         cursor = 0;
         speed = shots.SpeedAt(0f);
