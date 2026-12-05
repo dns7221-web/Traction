@@ -823,6 +823,11 @@ public class TractionReplay : MonoBehaviour
         if (behaviour == this) return false;
         string typeName = behaviour.GetType().Name;
         if (typeName == "SimpleCharacterMovement" || typeName == "MouseLookPivot") return true;
+        // 추가 생성(21일차): 렉 미터(com.dhs.lagmeter)도 끈다 — 화면 오른쪽 위 패널(OnGUI)이 Shift+F9 영상에 그대로 찍혔다(12-05 Replay_A_1205_171143).
+        //   다시 보기 중에는 물리가 멈춰 잴 것도 없고, 렉 미터 녹화 키 F9가 다시 보기 F9와 겹쳐 다시 보기를 끝낼 때 기록이 끊기던 것도 함께 막는다.
+        //   렉 미터에는 패널만 숨기는 공개 함수가 없어 컴포넌트를 끄고(Update·OnGUI가 멈춤, OnDisable은 없어 녹화 중이던 기록은 그대로) 끝나면 Unfreeze가 다시 켠다.
+        //   그래서 "Play 시작부터 녹화" 기록에는 다시 보기 동안의 줄이 빠진다.
+        if (behaviour is DHS.Diagnostics.LagMeter) return true;
         if (!typeName.StartsWith("Traction", StringComparison.Ordinal)) return false;
         return !(behaviour is TractionClothWind || behaviour is TractionSoundSettings || behaviour is TractionAudioRecorder ||
                  behaviour is TractionImpactAudio);
