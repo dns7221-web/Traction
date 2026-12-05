@@ -10,7 +10,7 @@ using UnityEngine;
 // 바퀴 중심을 향하게 한다. 회전만 하므로 앞 스프로킷을 감은 체인 앞끝은 제자리에 남는다. 바퀴는 서스펜션 방향(위아래)으로
 // 곧게 움직이고 이쪽은 원호를 그리므로 팔 길이가 아주 조금 어긋나는데, 팔 약 41 cm에 6 cm 내려가도 0.5 cm 안쪽이라 무시한다.
 //
-// 만드는 곳: Tools → Traction → Build Rear Wheel Follower(TractionRearWheelFollowerBuilder). 편집 모드에서는 돌리지 않으므로
+// 만드는 곳: Tools → Traction → 바이크 설정 → Build Rear Wheel Follower(TractionRearWheelFollowerBuilder). 편집 모드에서는 돌리지 않으므로
 // 모델 그대로 보인다.
 public class TractionRearWheelFollower : MonoBehaviour
 {

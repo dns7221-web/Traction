@@ -24,7 +24,7 @@ public static class TractionCharacterRescaler
     // 검산이 아니게 된다.
     private const float ComfortableReachRatio = TractionRiderSocketFitter.ComfortableReachRatio;
 
-    [MenuItem("Tools/Traction/Rescale Character To Real Size")]
+    [MenuItem("Tools/Traction/라이더 설정/Rescale Character To Real Size", false, 42)]
     public static void RescaleCharacter()
     {
         GameObject selected = Selection.activeGameObject;
@@ -79,7 +79,7 @@ public static class TractionCharacterRescaler
     // 편하게 닿는가"를 기준으로 배율을 정한다. 앉은 자세는 Play 중에만 있으므로 Report Rider Fit이 Play 중에 재서 EditorPrefs에
     // 남기고, 이 메뉴가 Play를 끈 뒤 건다. 건 뒤에는 값을 지운다 — 두 번 눌러 두 번 커지지 않게.
     // 씬은 저장하지 않는다(Ctrl+S는 사용자가). 저장하지 않아도 다음 Play에는 지금 에디터 상태가 쓰인다.
-    [MenuItem("Tools/Traction/Apply Rider Fit Scale")]
+    [MenuItem("Tools/Traction/라이더 설정/Apply Rider Fit Scale", false, 68)]
     public static void ApplyRiderFitScale()
     {
         if (EditorApplication.isPlaying)

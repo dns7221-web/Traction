@@ -12,7 +12,7 @@ using UnityEngine.InputSystem;
 // 모양(m, 램프 끝이 원점): 15° 램프 → 22 m 협곡 → 10° 내리막 착지면 60 m → 평지. 착지면이 내리막이라 멀리 날아도 노면과 만나는
 // 각이 작다. 협곡을 넘는 최소 속도는 x = 22 m에서 포물선 높이가 착지면 시작(0.6 m)보다 높을 조건으로 약 79 km/h다.
 //
-// 다른 시험장처럼 Tools > Traction > Try Jump를 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
+// 다른 시험장처럼 Tools > Traction > 장면 시험장 > Try Jump를 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
 public class TractionJumpTest : MonoBehaviour
 {
     public enum Mode { Manual = 1, Auto = 2 }

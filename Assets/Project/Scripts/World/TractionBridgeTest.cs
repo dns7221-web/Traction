@@ -11,7 +11,7 @@ using UnityEngine.InputSystem;
 // 오토바이가 지나가면 뒤에서부터 경첩이 끊기며 무너져 쫓아온다. 무너지는 앞선(front)보다 느리면 같이 떨어진다.
 // 이어지는 길은 콘크리트 판이 같은 방식으로 차례로 떨어진다.
 //
-// 다른 시험장처럼 Tools > Traction > Try Bridge를 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
+// 다른 시험장처럼 Tools > Traction > 장면 시험장 > Try Bridge를 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
 public class TractionBridgeTest : MonoBehaviour
 {
     public enum Mode { Manual = 1, Auto = 2 }

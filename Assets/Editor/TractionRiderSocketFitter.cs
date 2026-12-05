@@ -60,7 +60,7 @@ public static class TractionRiderSocketFitter
     private const float ForwardControlMinZ = 0.25f;
 
     // 추가 생성(14일차): 발판 소켓만 다시 맞춘다. 손잡이 소켓에 해 둔 손목 각도·손바닥 깊이 보정을 건드리지 않으려고 따로 둔다.
-    [MenuItem("Tools/Traction/Fit Rider Pegs")]
+    [MenuItem("Tools/Traction/라이더 설정/Fit Rider Pegs", false, 67)]
     public static void FitRiderPegsMenu()
     {
         TractionBikeController bike = Object.FindFirstObjectByType<TractionBikeController>(FindObjectsInactive.Include);
@@ -72,7 +72,7 @@ public static class TractionRiderSocketFitter
         FitSockets(bike, null, fitGrips: false, fitPegs: true);
     }
 
-    [MenuItem("Tools/Traction/Fit Rider Sockets")]
+    [MenuItem("Tools/Traction/라이더 설정/Fit Rider Sockets", false, 66)]
     public static void FitRiderSocketsMenu()
     {
         GameObject selected = Selection.activeGameObject;

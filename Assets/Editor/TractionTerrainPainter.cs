@@ -45,7 +45,7 @@ public static class TractionTerrainPainter
     // 수정: 페더 폭은 TractionSurface로 옮겼다. 바이크 그립(TractionSurfaceGrip)이 같은 값을 읽어야
     // 화면의 재질 경계와 물리의 재질 경계가 일치한다.
 
-    [MenuItem("Tools/Traction/Paint Terrain By Slope")]
+    [MenuItem("Tools/Traction/트랙·지형/Paint Terrain By Slope", false, 73)]
     public static void PaintTerrain()
     {
         Terrain terrain = Terrain.activeTerrain;
@@ -158,7 +158,7 @@ public static class TractionTerrainPainter
             layers[i] = AssetDatabase.LoadAssetAtPath<TerrainLayer>(path);
             if (layers[i] == null)
             {
-                Debug.LogError($"[Traction] 레이어가 없다: {path}. 먼저 Tools > Traction > Build Terrain Layers를 실행할 것.");
+                Debug.LogError($"[Traction] 레이어가 없다: {path}. 먼저 Tools > Traction > 트랙·지형 > Build Terrain Layers를 실행할 것.");
                 return null;
             }
         }

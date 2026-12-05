@@ -29,7 +29,7 @@ public static class TractionRidingAnimatorBuilder
         (ClipRoot + "/Riding/Turn_V1/AS_Turn_V1_Right_Loop.fbx", 1f),
     };
 
-    [MenuItem("Tools/Traction/Build Riding Animator (Humanoid)")]
+    [MenuItem("Tools/Traction/라이더 설정/Build Riding Animator (Humanoid)", false, 54)]
     public static void BuildRidingAnimator()
     {
         AnimationClip[] clips = new AnimationClip[Motions.Length];

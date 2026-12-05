@@ -199,8 +199,8 @@
 | Esc | 소리 설정 창(열린 동안 일시 정지) |
 | F | 탑승/하차(서킷에서), 내려서는 WASD 이동 · Ctrl 걷기/달리기 |
 
-**에디터 도구**: 바이크 리그, 라이더 IK, 지형·트랙 빌드, 장면별 시험장, 진단 리포트가 `Tools → Traction` 메뉴에 있다.
-메뉴별 설명은 [에디터 도구](docs/에디터_도구.md)에 있다.
+**에디터 도구**: `Tools → Traction` 메뉴에 묶음별로 있다 — 장면 시험장, 자동 시험, 측정·기록, 트랙·지형, 바이크 설정,
+라이더 설정. 메뉴별 설명은 [에디터 도구](docs/에디터_도구.md)에 있다.
 
 ### 프로젝트 열기
 
@@ -217,7 +217,7 @@ GUID와 임포트 설정이 거기 들어있어서, 같은 이름으로 파일�
 | MotorcyclePack (~210MB) | Unity Asset Store | 바이크 모델 (`SuperMotors_9_`) |
 | Motorcycle Interaction Animset FREE (~158MB) | Unity Asset Store (무료) | 라이딩 모캡 |
 
-지형 텍스처는 받지 않아도 된다. `Tools → Traction → Build Terrain Layers`가 절차적으로 생성한다.
+지형 텍스처는 받지 않아도 된다. `Tools → Traction → 트랙·지형 → Build Terrain Layers`가 절차적으로 생성한다.
 도보 로코모션도 Mixamo를 따로 받을 필요가 없다 — 캐릭터 에셋에 딸려온 클립을 쓴다. Mixamo를
 `Assets/Project/Animation/RunningAmation/`에 `Idle.fbx` / `Walking.fbx` / `Running.fbx`로 두면
 그쪽을 2순위로 쓴다.

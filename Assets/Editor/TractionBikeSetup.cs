@@ -32,7 +32,7 @@ public static class TractionBikeSetup
     private const float WheelRadiusFromHeight = 0.32f;
     private const float AxleInsetFromLength = 0.36f;
 
-    [MenuItem("Tools/Traction/Build Bike Physics Rig")]
+    [MenuItem("Tools/Traction/바이크 설정/Build Bike Physics Rig", false, 41)]
     public static void BuildBikeRig()
     {
         GameObject source = Selection.activeGameObject;
@@ -149,7 +149,7 @@ public static class TractionBikeSetup
     // Adds the rider socket to a rig that was built before the socket existed. Rebuilding the whole
     // rig would work too, but it throws away the wheel positions, the facing and every tuned value
     // on the controller — a destructive fix for a missing empty GameObject.
-    [MenuItem("Tools/Traction/Add Seat Anchor")]
+    [MenuItem("Tools/Traction/바이크 설정/Add Seat Anchor", false, 45)]
     public static void AddSeatAnchor()
     {
         GameObject selected = Selection.activeGameObject;
@@ -194,7 +194,7 @@ public static class TractionBikeSetup
     //
     // Rotating the root takes the wheels and the seat with it, and the counter-rotation on the
     // visual child leaves the bike sitting exactly where it looked before.
-    [MenuItem("Tools/Traction/Flip Bike Forward")]
+    [MenuItem("Tools/Traction/바이크 설정/Flip Bike Forward", false, 42)]
     public static void FlipBikeForward()
     {
         GameObject selected = Selection.activeGameObject;
@@ -296,7 +296,7 @@ public static class TractionBikeSetup
     // alone and produces wheel meshes the scene then references from nowhere. That is recoverable
     // because the scene objects are still prefab instances, and the prefab still points at the
     // meshes as imported.
-    [MenuItem("Tools/Traction/Use Model Parts As Wheels")]
+    [MenuItem("Tools/Traction/바이크 설정/Use Model Parts As Wheels", false, 43)]
     public static void UseModelPartsAsWheels()
     {
         GameObject selected = Selection.activeGameObject;
@@ -384,7 +384,7 @@ public static class TractionBikeSetup
 
     // 추가 생성: 이미 씬에 있는 바이크의 스프링·댐퍼만 위 상수로 다시 맞춘다.
     // 바이크 셋업을 처음부터 다시 돌리면 리그·좌석까지 새로 만들어지므로 따로 둔다.
-    [MenuItem("Tools/Traction/Retune Suspension")]
+    [MenuItem("Tools/Traction/바이크 설정/Retune Suspension", false, 56)]
     public static void RetuneSuspension()
     {
         foreach (TractionBikeController bike in Object.FindObjectsByType<TractionBikeController>(FindObjectsSortMode.None))

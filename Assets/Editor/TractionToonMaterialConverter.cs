@@ -15,7 +15,7 @@ public static class TractionToonMaterialConverter
     private static readonly Color FirstShadeTint = new Color(0.82f, 0.80f, 0.86f, 1f);
     private static readonly Color SecondShadeTint = new Color(0.66f, 0.63f, 0.75f, 1f);
 
-    [MenuItem("Tools/Traction/Convert Materials to Toon")]
+    [MenuItem("Tools/Traction/옛 도구/Convert Materials to Toon", false, 61)]
     public static void ConvertMaterials()
     {
         Shader toon = Shader.Find(ToonShaderName);

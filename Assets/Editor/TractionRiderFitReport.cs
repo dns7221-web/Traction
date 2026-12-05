@@ -15,10 +15,10 @@ using UnityEngine.Animations.Rigging;
 // 2) 닿을 수 있나: 어깨(IK 루트)→소켓 거리 ÷ 팔 길이(위팔+아래팔). 1을 넘으면 팔을 다 펴도 못 닿는다.
 // 3) 소켓이 실제 봉·발판 위에 있나: 소켓에서 가장 가까운 바이크 메시 정점까지 거리.
 //
-// 실행: Play 중 바이크에 탄 상태에서 Tools → Traction → Report Rider Fit. 결과는 콘솔과 Logs/RiderFit.txt.
+// 실행: Play 중 바이크에 탄 상태에서 Tools → Traction → 측정·기록 → Report Rider Fit. 결과는 콘솔과 Logs/RiderFit.txt.
 public static class TractionRiderFitReport
 {
-    [MenuItem("Tools/Traction/Report Rider Fit")]
+    [MenuItem("Tools/Traction/측정·기록/Report Rider Fit", false, 34)]
     public static void Report()
     {
         if (!EditorApplication.isPlaying)
@@ -449,7 +449,7 @@ public static class TractionRiderFitReport
         }
         Vector3 scale = animator.transform.lossyScale;
         text.AppendLine($"    권장 배율 {chosen:0.00} (손 {Ratio(chosen, true) * 100f:0}%, 발 {Ratio(chosen, false) * 100f:0}%). " +
-                        $"지금 캐릭터 월드 스케일 {scale.y:0.000}. Play를 끄고 Tools → Traction → Apply Rider Fit Scale로 건다.");
+                        $"지금 캐릭터 월드 스케일 {scale.y:0.000}. Play를 끄고 Tools → Traction → 라이더 설정 → Apply Rider Fit Scale로 건다.");
         if (chosen > 1.005f) EditorPrefs.SetFloat(FitScalePrefKey, chosen);
         else EditorPrefs.DeleteKey(FitScalePrefKey);
     }

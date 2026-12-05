@@ -63,7 +63,7 @@ public static class TractionLocomotionBuilder
         }
     }
 
-    [MenuItem("Tools/Traction/Build Locomotion Animator (Humanoid)")]
+    [MenuItem("Tools/Traction/라이더 설정/Build Locomotion Animator (Humanoid)", false, 53)]
     public static void BuildLocomotionAnimator()
     {
         if (!TryResolveClips(out AnimationClip idle, out AnimationClip walk, out AnimationClip run)) return;

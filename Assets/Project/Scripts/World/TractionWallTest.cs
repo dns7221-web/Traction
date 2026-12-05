@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 // 평평한 바닥에서 시작해 반경 filletRadius로 휘어 올라가 수직 벽이 되는 회전면이다. 바닥을 원으로 돌며 속도를 올리면 25° 뱅크, 60°
 // 경사, 수직 벽을 한곳에서 차례로 시험할 수 있다.
 //
-// TractionSurfaceZone과 같은 방식이다: Tools > Traction > Try Wall을 누르면 Play에 들어가며 트랙 안쪽 빈 땅에 생기고, Play를 끄면
+// TractionSurfaceZone과 같은 방식이다: Tools > Traction > 장면 시험장 > Try Wall을 누르면 Play에 들어가며 트랙 안쪽 빈 땅에 생기고, Play를 끄면
 // 사라진다. 씬과 지형은 바꾸지 않는다. 면에 TractionRoadSurface를 붙이지 않는다 — 붙이면 트랙 중심선에서의 거리로 재질을 판정해
 // 자갈·풀 그립이 걸린다(없으면 사람이 만든 단단한 면 = 아스팔트).
 //

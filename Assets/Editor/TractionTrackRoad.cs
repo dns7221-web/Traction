@@ -23,7 +23,7 @@ using UnityEngine.Rendering;
 // 쓴 유니티 내장 기능: Mesh(정점·삼각형으로 리본 생성), MeshCollider(비볼록 정적 콜라이더 — 바퀴 레이캐스트가 맞힘),
 // Terrain.SampleHeight(만든 뒤 지형과의 틈 검사). 바퀴 물리(WheelCollider)는 그대로다.
 //
-// 실행: Tools → Traction → Build Road Surface(지형은 건드리지 않고 노면 메시만 다시 깜). Build Track을 돌려도 마지막에 같이 만든다.
+// 실행: Tools → Traction → 트랙·지형 → Build Road Surface(지형은 건드리지 않고 노면 메시만 다시 깜). Build Track을 돌려도 마지막에 같이 만든다.
 public static class TractionTrackRoad
 {
     internal const string ObjectName = "TrackRoadSurface";
@@ -37,7 +37,7 @@ public static class TractionTrackRoad
     private const float SkirtWidth = 0.6f;
     private const float SkirtDrop = 0.06f;
 
-    [MenuItem("Tools/Traction/Build Road Surface")]
+    [MenuItem("Tools/Traction/트랙·지형/Build Road Surface", false, 55)]
     public static void BuildFromScene()
     {
         if (EditorApplication.isPlaying)
@@ -66,7 +66,7 @@ public static class TractionTrackRoad
         Build(track, terrain, centerline, heights);
     }
 
-    [MenuItem("Tools/Traction/Clear Road Surface")]
+    [MenuItem("Tools/Traction/트랙·지형/Clear Road Surface", false, 56)]
     public static void Clear()
     {
         GameObject go = GameObject.Find(ObjectName);

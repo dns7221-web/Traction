@@ -16,7 +16,7 @@ using UnityEngine;
 //   붙어 있던 시간과 그동안 사람이 벽 반대쪽으로 꺾고 있었는지를 같이 센다 — "꺾어도 안 떨어진다"인지 "안 꺾었다"인지가
 //   원인을 가르는 첫 질문이라서다.
 //
-// 실행: Tools → Traction → Record Manual Ride. Play가 시작되면 스스로 붙고(씬에 넣어둘 필요 없음), 평소처럼 타다가
+// 실행: Tools → Traction → 측정·기록 → Record Manual Ride. Play가 시작되면 스스로 붙고(씬에 넣어둘 필요 없음), 평소처럼 타다가
 // Play를 끄면 저장한다. 평소 Play에서는 붙지 않는다 — 측정용 오브젝트가 씬 파일에 섞이지 않게 완주 테스트와 같은 방식으로 띄운다.
 public class TractionRideRecorder : MonoBehaviour
 {

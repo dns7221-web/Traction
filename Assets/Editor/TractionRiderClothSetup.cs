@@ -18,7 +18,7 @@ using UnityEngine;
 // 일부가 되어 벽·땅과 부딪히고 관성 텐서도 바뀐다. 트리거는 질량 계산과 물리 충돌에서 빠지고, Cloth는 모양만 읽으므로 그대로 쓴다.
 // 이 프로젝트의 레이캐스트는 모두 기본 마스크라 Ignore Raycast 레이어를 맞히지 않는다.
 //
-// 실행: Play가 아닐 때 Tools → Traction → Setup Rider Hair Cloth. 씬의 캐릭터에 컴포넌트가 붙으므로 저장(Ctrl+S)은 사용자가 한다.
+// 실행: Play가 아닐 때 Tools → Traction → 라이더 설정 → Setup Rider Hair Cloth. 씬의 캐릭터에 컴포넌트가 붙으므로 저장(Ctrl+S)은 사용자가 한다.
 // 다시 실행하면 같은 것을 새로 만들지 않고 값만 다시 맞춘다.
 public static class TractionRiderClothSetup
 {
@@ -31,7 +31,7 @@ public static class TractionRiderClothSetup
     private static readonly string[] RigidHairMeshes = { "hairFront" };
     private const string ColliderPrefix = "ClothCollider_";
 
-    [MenuItem("Tools/Traction/Setup Rider Hair Cloth")]
+    [MenuItem("Tools/Traction/라이더 설정/Setup Rider Hair Cloth", false, 79)]
     public static void SetupHairCloth()
     {
         if (EditorApplication.isPlaying)

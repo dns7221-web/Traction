@@ -28,7 +28,7 @@ public class SimpleCharacterMovement : MonoBehaviour
     // held modifier, so crossing the map doesn't mean holding a key the whole way.
     [SerializeField] private bool startRunning;
 
-    // Single float driving the 1D blend tree built by Tools > Traction > Build Locomotion Animator.
+    // Single float driving the 1D blend tree built by Tools > Traction > 라이더 설정 > Build Locomotion Animator.
     private static readonly int SpeedHash = Animator.StringToHash(TractionLocomotionParams.Speed);
     // Smooths the blend so tapping a key doesn't snap between clips. Short enough to stay responsive.
     private const float SpeedDampTime = 0.1f;

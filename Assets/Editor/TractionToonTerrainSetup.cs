@@ -13,7 +13,7 @@ public static class TractionToonTerrainSetup
     // rendering everywhere — affordable here because the terrain is a single 2km tile.
     private const float BasemapDistance = 20000f;
 
-    [MenuItem("Tools/Traction/Apply Toon Terrain Material")]
+    [MenuItem("Tools/Traction/트랙·지형/Apply Toon Terrain Material", false, 74)]
     public static void ApplyToonTerrainMaterial()
     {
         Terrain terrain = Terrain.activeTerrain;

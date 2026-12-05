@@ -11,7 +11,7 @@ using UnityEngine.InputSystem;
 // 이유: 벽이 바이크를 안쪽으로 밀어 주는 힘(구심력)이 곧 타이어를 벽에 누르는 힘이다. 곧은 벽에는 누르는 힘이 없어 못 탄다.
 // 길의 곡률은 직선 → 원 → 직선 사이에서 천천히 바뀐다(클로소이드). 툭 바뀌면 진입하자마자 벽 꼭대기까지 튕겨 올라간다.
 //
-// 다른 시험장처럼 Tools > Traction > Try Gap을 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
+// 다른 시험장처럼 Tools > Traction > 장면 시험장 > Try Gap을 누르면 Play 안에만 생긴다. 씬과 지형은 바꾸지 않는다.
 public class TractionGapTest : MonoBehaviour
 {
     public enum Mode { Manual = 1, Auto = 2 }

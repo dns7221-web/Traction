@@ -14,14 +14,14 @@ using UnityEngine;
 // 의도한 언덕·요철 피처는 수 m~수십 m 길이라 3 m 평균이 따라가고, 남는 것은 그보다 짧은 덜컹임이다.
 // 높이맵 해상도·칸 크기와 16비트 높이 한 칸(지형 높이 / 65535)도 같이 찍는다 — 높이맵은 16비트라 그보다 작은 높이는 계단이 된다.
 //
-// 실행: Tools → Traction → Report Road Surface (Play가 아니어도 된다). 결과는 콘솔과 Logs/RoadSurface.txt.
+// 실행: Tools → Traction → 측정·기록 → Report Road Surface (Play가 아니어도 된다). 결과는 콘솔과 Logs/RoadSurface.txt.
 public static class TractionRoadSurfaceReport
 {
     private const float Step = 0.1f;          // 높이를 읽는 간격(m)
     private const float SmoothHalf = 1.5f;    // 요철을 잴 기준 = 앞뒤 1.5 m(합 3 m) 평균
     private const float Segment = 100f;       // 요약 구간 길이(m)
 
-    [MenuItem("Tools/Traction/Report Road Surface")]
+    [MenuItem("Tools/Traction/측정·기록/Report Road Surface", false, 35)]
     public static void Report()
     {
         Terrain terrain = Terrain.activeTerrain;

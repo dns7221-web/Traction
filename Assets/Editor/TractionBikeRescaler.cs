@@ -20,7 +20,7 @@ public static class TractionBikeRescaler
     // wheels comically small for the frame. Cruisers run 1.65-1.75m.
     private const float TargetWheelbase = 1.7f;
 
-    [MenuItem("Tools/Traction/Rescale Bike To Real Size")]
+    [MenuItem("Tools/Traction/바이크 설정/Rescale Bike To Real Size", false, 44)]
     public static void Rescale()
     {
         GameObject selected = Selection.activeGameObject;

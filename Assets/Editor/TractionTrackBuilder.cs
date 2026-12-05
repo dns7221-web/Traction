@@ -28,7 +28,7 @@ public static class TractionTrackBuilder
     // 이걸 안 하면 노이즈가 그대로 노면에 남아 바이크가 직선에서 계속 튄다.
     private const float CenterlineSmoothing = 30f;
 
-    [MenuItem("Tools/Traction/Build Track")]
+    [MenuItem("Tools/Traction/트랙·지형/Build Track", false, 54)]
     public static void BuildTrack()
     {
         Terrain terrain = Terrain.activeTerrain;
@@ -41,7 +41,7 @@ public static class TractionTrackBuilder
         TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
         if (track == null)
         {
-            Debug.LogError("[Traction] 씬에 TractionTrackPath가 없다. 먼저 Tools > Traction > Create Default Circuit을 실행할 것.");
+            Debug.LogError("[Traction] 씬에 TractionTrackPath가 없다. 먼저 Tools > Traction > 트랙·지형 > Create Default Circuit을 실행할 것.");
             return;
         }
 
@@ -183,7 +183,7 @@ public static class TractionTrackBuilder
     // 추가 생성: 컨트롤 포인트 Y를 0으로 비우고 기본 피처 배치를 채운다. 그다음 Build Track을 누르면 된다.
     // 예전 크레스트/컴프레션은 컨트롤 포인트 Y에 들어 있었는데, 피처와 겹치면 두 형상이 더해져
     // 예측값이 틀어진다. 그래서 비운다.
-    [MenuItem("Tools/Traction/Apply Demo Features")]
+    [MenuItem("Tools/Traction/트랙·지형/Apply Demo Features", false, 41)]
     public static void ApplyDemoFeatures()
     {
         TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
@@ -197,7 +197,7 @@ public static class TractionTrackBuilder
         track.ClearControlPointHeights();
         track.SetFeatures(DemoFeatures);
         EditorUtility.SetDirty(track);
-        Debug.Log($"[Traction] 물리 시연 피처 {DemoFeatures.Length}개 적용 — 이어서 Tools > Traction > Build Track을 실행할 것.");
+        Debug.Log($"[Traction] 물리 시연 피처 {DemoFeatures.Length}개 적용 — 이어서 Tools > Traction > 트랙·지형 > Build Track을 실행할 것.");
     }
 
     // 저주파 fbm 하나로만 만든다. 옥타브를 더 쌓으면 노면 밖 지형이 자갈밭처럼 잘게 일어나고,
@@ -357,7 +357,7 @@ public static class TractionTrackBuilder
         }
     }
 
-    [MenuItem("Tools/Traction/Create Default Circuit")]
+    [MenuItem("Tools/Traction/트랙·지형/Create Default Circuit", false, 40)]
     public static void CreateDefaultCircuit()
     {
         TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();

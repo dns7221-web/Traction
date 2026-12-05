@@ -40,7 +40,7 @@ public static class TractionTrackBarrier
     // 수정(12일차): private → internal. 레이어 설정 메뉴(TractionPhysicsLayers)가 씬에서 울타리를 이 이름으로 찾는다.
     internal const string ObjectName = "TrackBarrier";
 
-    [MenuItem("Tools/Traction/Build Barriers")]
+    [MenuItem("Tools/Traction/트랙·지형/Build Barriers", false, 57)]
     public static void BuildBarriers()
     {
         TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
@@ -113,7 +113,7 @@ public static class TractionTrackBarrier
                   $"중심선에서 {offset} m, 높이 {BarrierHeight} m.");
     }
 
-    [MenuItem("Tools/Traction/Clear Barriers")]
+    [MenuItem("Tools/Traction/트랙·지형/Clear Barriers", false, 58)]
     public static void ClearBarriers()
     {
         GameObject go = GameObject.Find(ObjectName);

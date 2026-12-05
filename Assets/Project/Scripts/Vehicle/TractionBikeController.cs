@@ -574,7 +574,7 @@ public class TractionBikeController : MonoBehaviour
         // faces, so the setup tool can only pick the long axis, not its direction — and getting it
         // backwards puts the steered wheel at the tail, where steering inverts exactly the way
         // rear-wheel steering does. Check this arrow points at the bike's nose; if it doesn't, run
-        // Tools > Traction > Flip Bike Forward.
+        // Tools > Traction > 바이크 설정 > Flip Bike Forward.
         Gizmos.color = Color.green;
         Vector3 from = transform.position + Vector3.up * 0.5f;
         Vector3 to = from + transform.forward * 1.5f;

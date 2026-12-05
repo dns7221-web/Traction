@@ -29,7 +29,7 @@ public static class TractionRiderIKBuilder
         ("IK_Foot_R", "Leg_R", "Knee_R", "Foot_R", "SKT_Peg_R"),
     };
 
-    [MenuItem("Tools/Traction/Build Rider IK (Humanoid)")]
+    [MenuItem("Tools/Traction/라이더 설정/Build Rider IK (Humanoid)", false, 55)]
     public static void BuildRiderIK()
     {
         TractionRideController rider = Object.FindFirstObjectByType<TractionRideController>(FindObjectsInactive.Include);

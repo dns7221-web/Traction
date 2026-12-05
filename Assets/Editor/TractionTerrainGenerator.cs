@@ -21,7 +21,7 @@ public static class TractionTerrainGenerator
     // How much the mountain start line itself wobbles, so the boundary isn't a perfect square outline.
     private const float BoundaryNoiseAmount = 0.08f;
 
-    [MenuItem("Tools/Traction/Generate Border Mountains")]
+    [MenuItem("Tools/Traction/트랙·지형/Generate Border Mountains", false, 70)]
     public static void GenerateBorderMountains()
     {
         Terrain terrain = Terrain.activeTerrain;
@@ -67,7 +67,7 @@ public static class TractionTerrainGenerator
         Debug.Log($"[Traction] Border mountains generated (start ratio {MountainStartRatio}, peak {MountainHeight * data.size.y:0}m).");
     }
 
-    [MenuItem("Tools/Traction/Clear Terrain Heights")]
+    [MenuItem("Tools/Traction/트랙·지형/Clear Terrain Heights", false, 71)]
     public static void ClearHeights()
     {
         Terrain terrain = Terrain.activeTerrain;

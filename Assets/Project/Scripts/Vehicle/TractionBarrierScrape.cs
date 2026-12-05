@@ -87,7 +87,7 @@ public class TractionBarrierScrape : MonoBehaviour
         if (barrierLayer < 0)
         {
             Debug.LogWarning($"[Traction] '{TractionBikeController.BarrierLayerName}' 레이어가 없어 울타리 처리를 하지 않는다 — " +
-                             "Tools → Traction → Apply Barrier Layers를 먼저 실행할 것.");
+                             "Tools → Traction → 트랙·지형 → Apply Barrier Layers를 먼저 실행할 것.");
         }
         sparks = CreateSparks();
     }

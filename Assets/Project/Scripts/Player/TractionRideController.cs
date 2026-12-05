@@ -18,7 +18,7 @@ public class TractionRideController : MonoBehaviour
     [SerializeField] private Animator riderAnimator;
 
     [Header("Riding pose")]
-    // Built by Tools > Traction > Build Rider IK, which also fills this in. Pins the hands to the
+    // Built by Tools > Traction > 라이더 설정 > Build Rider IK, which also fills this in. Pins the hands to the
     // bars and the feet to the pegs on top of whatever the riding clip is playing.
     [SerializeField] private Rig riderRig;
     // Faded rather than switched. Snapping the weight to 1 on mount teleports the limbs to the

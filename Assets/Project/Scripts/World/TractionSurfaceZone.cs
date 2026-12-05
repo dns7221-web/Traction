@@ -10,7 +10,7 @@ using UnityEngine.InputSystem;
 // 구간 하나가 물리(TractionSurfaceGrip이 부르는 Apply)와 화면(도로 위에 까는 얇은 메시)을 같은 시작·길이·페더로 만든다 —
 // 보이는 것과 느끼는 것이 어긋나지 않게 하는 TractionSurface의 원칙과 같다.
 //
-// 씬과 지형을 바꾸지 않는다. Tools > Traction > Try Surface Zone을 누르면 Play에 들어가며 이 오브젝트가 생기고, Play를 끄면 사라진다.
+// 씬과 지형을 바꾸지 않는다. Tools > Traction > 장면 시험장 > Try Surface Zone을 누르면 Play에 들어가며 이 오브젝트가 생기고, Play를 끄면 사라진다.
 // 코스에 넣기로 하면 그때 트랙 데이터로 옮긴다.
 public class TractionSurfaceZone : MonoBehaviour
 {

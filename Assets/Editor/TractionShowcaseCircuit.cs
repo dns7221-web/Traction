@@ -9,7 +9,7 @@ using UnityEngine;
 // (오르막 감속·내리막 가속·컴프레션) → 마지막 코너.
 public static class TractionShowcaseCircuit
 {
-    [MenuItem("Tools/Traction/Apply Showcase Circuit")]
+    [MenuItem("Tools/Traction/트랙·지형/Apply Showcase Circuit", false, 42)]
     public static void Apply()
     {
         TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
@@ -23,7 +23,7 @@ public static class TractionShowcaseCircuit
         track.SetControlPoints(Points);
         track.SetFeatures(Features);
         EditorUtility.SetDirty(track);
-        Debug.Log("[Traction] Showcase Circuit 적용 — 이어서 Tools > Traction > Build Track을 실행하고, F5로 스타트 라인에 바이크를 놓을 것.");
+        Debug.Log("[Traction] Showcase Circuit 적용 — 이어서 Tools > Traction > 트랙·지형 > Build Track을 실행하고, F5로 스타트 라인에 바이크를 놓을 것.");
     }
 
     private static readonly Vector3[] Points =

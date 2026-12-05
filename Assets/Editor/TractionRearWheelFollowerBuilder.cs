@@ -24,7 +24,7 @@ using UnityEngine;
 // 회전 중심: 체인 앞끝이 감고 있는 앞 스프로킷의 중심. 체인 앞끝에서 SprocketBand 안의 정점으로 위아래 폭을 재서, 그 절반을
 // 스프로킷 반지름으로 본다(이 모델은 약 7.5 cm, 중심은 축 앞 약 41 cm).
 //
-// 실행: Tools → Traction → Build Rear Wheel Follower → 씬 저장. 다시 돌려도 된다 — 예전 따라가기 오브젝트를 지우고, 체인 라인
+// 실행: Tools → Traction → 바이크 설정 → Build Rear Wheel Follower → 씬 저장. 다시 돌려도 된다 — 예전 따라가기 오브젝트를 지우고, 체인 라인
 // 보정(TractionRearChainLine)을 원본 메시에서 다시 건 뒤 나눈다.
 public static class TractionRearWheelFollowerBuilder
 {
@@ -49,7 +49,7 @@ public static class TractionRearWheelFollowerBuilder
         public readonly List<int> selected = new List<int>();
     }
 
-    [MenuItem("Tools/Traction/Build Rear Wheel Follower")]
+    [MenuItem("Tools/Traction/바이크 설정/Build Rear Wheel Follower", false, 57)]
     public static void BuildFromMenu()
     {
         GameObject picked = Selection.activeGameObject;

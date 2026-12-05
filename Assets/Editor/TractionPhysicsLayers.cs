@@ -12,11 +12,11 @@ using UnityEngine;
 // 충돌만 끈다. 유니티 문서가 WheelCollider의 서스펜션 판정이 레이어 충돌 매트릭스와 콜라이더별 excludeLayers 중 무엇을
 // 따르는지 밝히지 않아서 둘 다 건다. 효과는 완주 테스트 기록의 front/rear_collider 칸에서 TrackBarrier가 사라지는지로 확인한다.
 //
-// 실행: Tools → Traction → Apply Barrier Layers 한 번 → 씬 저장. 울타리(Build Barriers)나 바퀴(Build Bike Physics Rig)를
+// 실행: Tools → Traction → 트랙·지형 → Apply Barrier Layers 한 번 → 씬 저장. 울타리(Build Barriers)나 바퀴(Build Bike Physics Rig)를
 // 다시 만들 때는 각 생성 코드가 같은 설정을 걸어서 다시 누를 필요가 없다.
 public static class TractionPhysicsLayers
 {
-    [MenuItem("Tools/Traction/Apply Barrier Layers")]
+    [MenuItem("Tools/Traction/트랙·지형/Apply Barrier Layers", false, 59)]
     public static void Apply()
     {
         if (!EnsureLayers(out int wheelLayer, out int barrierLayer)) return;

@@ -19,7 +19,7 @@ using UnityEngine;
 // - 바퀴 하중(WheelHit.force)의 표준편차: 노면 잡음이 댐퍼를 거쳐 차체로 들어가는 크기.
 // - 노면 메시를 밟은 비율: 노면 메시(TractionRoadSurface)를 깔기 전/후를 같은 기록으로 비교하려고 남긴다.
 //
-// 실행: Tools → Traction → Record Body Shake. Play 전에 누르면 Play에 들어가며 스스로 붙고, Play 중에 누르면 바로 붙는다.
+// 실행: Tools → Traction → 측정·기록 → Record Body Shake. Play 전에 누르면 Play에 들어가며 스스로 붙고, Play 중에 누르면 바로 붙는다.
 // 직진 구간을 recordSeconds초 모으면 Logs/BodyShake_<시각>.csv와 Logs/BodyShakeHistory.txt(한 줄 요약)에 남기고 스스로 없어진다.
 // 그 전에 Play를 끄면 모인 만큼(1초 이상일 때) 저장한다.
 public class TractionBodyShakeTrace : MonoBehaviour

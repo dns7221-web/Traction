@@ -21,7 +21,7 @@ public static class TractionFlatToonStyler
     // plain darkening.
     private const float ShadeCoolness = 0.12f;
 
-    [MenuItem("Tools/Traction/Flatten Toon Materials")]
+    [MenuItem("Tools/Traction/옛 도구/Flatten Toon Materials", false, 62)]
     public static void Flatten()
     {
         List<Material> materials = new List<Material>();

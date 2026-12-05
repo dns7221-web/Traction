@@ -41,7 +41,7 @@ public class TractionBarrierContact : MonoBehaviour
         if (barrierLayer < 0)
         {
             Debug.LogWarning($"[Traction] '{TractionBikeController.BarrierLayerName}' 레이어가 없어 울타리 접촉을 기록하지 못한다 — " +
-                             "Tools → Traction → Apply Barrier Layers를 먼저 실행할 것.");
+                             "Tools → Traction → 트랙·지형 → Apply Barrier Layers를 먼저 실행할 것.");
         }
     }
 

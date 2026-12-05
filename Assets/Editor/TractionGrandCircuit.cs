@@ -9,7 +9,7 @@ using UnityEngine;
 // 요철 → 헤어핀 2연속(스위치백) → 점프 직선 → 고속 스위퍼 → 킹크 → S자 3연속 → 인필드 U자 → 큰 언덕.
 public static class TractionGrandCircuit
 {
-    [MenuItem("Tools/Traction/Apply Grand Circuit")]
+    [MenuItem("Tools/Traction/트랙·지형/Apply Grand Circuit", false, 43)]
     public static void Apply()
     {
         TractionTrackPath track = Object.FindFirstObjectByType<TractionTrackPath>();
@@ -23,7 +23,7 @@ public static class TractionGrandCircuit
         track.SetControlPoints(Points);
         track.SetFeatures(Features);
         EditorUtility.SetDirty(track);
-        Debug.Log("[Traction] Grand Circuit 적용 — 이어서 Tools > Traction > Build Track을 실행하고, F5로 스타트 라인에 바이크를 놓을 것.");
+        Debug.Log("[Traction] Grand Circuit 적용 — 이어서 Tools > Traction > 트랙·지형 > Build Track을 실행하고, F5로 스타트 라인에 바이크를 놓을 것.");
     }
 
     private static readonly Vector3[] Points =

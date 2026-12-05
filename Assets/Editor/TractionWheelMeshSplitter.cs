@@ -36,7 +36,7 @@ public static class TractionWheelMeshSplitter
     // brake parts run right through the wheel and each of their triangles looks local to it.
     private const float LooseHalfWidthFromRadius = 0.35f;
 
-    [MenuItem("Tools/Traction/Split Wheels From Mesh")]
+    [MenuItem("Tools/Traction/옛 도구/Split Wheels From Mesh", false, 60)]
     public static void SplitWheels()
     {
         GameObject selected = Selection.activeGameObject;

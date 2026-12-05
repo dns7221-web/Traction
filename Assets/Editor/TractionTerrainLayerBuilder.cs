@@ -38,7 +38,7 @@ public static class TractionTerrainLayerBuilder
         new LayerRecipe("Asphalt", new Color(0.33f, 0.34f, 0.37f), 0.05f, 9f, 4f),
     };
 
-    [MenuItem("Tools/Traction/Build Terrain Layers")]
+    [MenuItem("Tools/Traction/트랙·지형/Build Terrain Layers", false, 72)]
     public static void BuildTerrainLayers()
     {
         Directory.CreateDirectory(TextureFolder);

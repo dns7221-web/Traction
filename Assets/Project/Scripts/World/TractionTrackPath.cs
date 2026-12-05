@@ -70,7 +70,7 @@ public class TractionTrackPath : MonoBehaviour
 
     // 추가 생성: 물리 시연 구간(크레스트·골·점프·요철·언덕). Build Track이 노면 높이에 더한다.
     [Header("물리 시연 구간")]
-    [Tooltip("중심선 거리(m)로 지정한다. Tools > Traction > Apply Demo Features가 기본 배치를 채운다.")]
+    [Tooltip("중심선 거리(m)로 지정한다. Tools > Traction > 트랙·지형 > Apply Demo Features가 기본 배치를 채운다.")]
     [SerializeField] private List<TractionTrackFeature> features = new List<TractionTrackFeature>();
 
     [Header("샘플링")]
