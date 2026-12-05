@@ -756,16 +756,21 @@ public class TractionDownhillRun : MonoBehaviour
     private void Trace(int run, float t)
     {
 #if UNITY_EDITOR
-        if (trace == null)
+        // 수정(21일차): 닿은 것 기록(ContactLog)은 파일과 따로 한 번만 붙인다. 예전에는 둘 다 trace(파일)가 null일 때 만들었는데, 직접 탈 때는
+        //   파일을 열지 않아 trace가 늘 null이라 물리 스텝(0.02초)마다 ContactLog가 바이크에 하나씩 더 붙었다 — 5분이면 약 1만 5천 개.
+        //   차체가 물체에 닿으면 붙은 수만큼 충돌 콜백이 불리므로 물체 돌파 순간 물리 한 스텝이 탈수록 커졌다
+        //   (12-05 렉 미터, 첫 드럼통 충돌: 9초 3.6 → 59초 13 → 107초 40 → 152초 73 → 213초 132 → 259초 222 ms. 부딪히기 전 물리는 늘 0.2 ms).
+        if (contacts == null)
+        {
+            contacts = bike.GetComponent<ContactLog>();   // 이 오브젝트가 다시 만들어졌어도 바이크에 남은 것을 다시 쓴다
+            if (contacts == null) contacts = bike.gameObject.AddComponent<ContactLog>();
+        }
+        if (mode == Mode.Auto && trace == null)
         {
             string folder = Path.Combine(Application.dataPath, "..", "Logs");
             Directory.CreateDirectory(folder);
-            if (mode == Mode.Auto)
-            {
-                trace = new StreamWriter(Path.Combine(folder, "DownhillTrace.csv"), false, new System.Text.UTF8Encoding(true));
-                trace.WriteLine(TraceHeader);
-            }
-            contacts = bike.gameObject.AddComponent<ContactLog>();
+            trace = new StreamWriter(Path.Combine(folder, "DownhillTrace.csv"), false, new System.Text.UTF8Encoding(true));
+            trace.WriteLine(TraceHeader);
         }
         PathFrame(out float side, out float rate);
         bool f = bike.FrontWheel.GetGroundHit(out WheelHit front), r = bike.RearWheel.GetGroundHit(out WheelHit rear);
